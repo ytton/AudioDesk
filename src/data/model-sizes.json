@@ -1,0 +1,2938 @@
+{
+  "updated_at": "2026-10-18T02:33:55.640570+00:00",
+  "packages": {
+    "ace_step_turbo_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-q8_0.gguf"
+      ],
+      "size_bytes": 6185460032
+    },
+    "ace_step_turbo_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/turbo/ace-step-1.5-turbo-bf16.gguf"
+      ],
+      "size_bytes": 10090398272
+    },
+    "ace_step_base_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/base/ace-step-1.5-base-q8_0.gguf"
+      ],
+      "size_bytes": 6185458880
+    },
+    "ace_step_base_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/base/ace-step-1.5-base-bf16.gguf"
+      ],
+      "size_bytes": 10090397120
+    },
+    "ace_step_xl_turbo_bf16": {
+      "repo": "CaptainArni/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/xl-turbo/ace-step-1.5-xl-turbo-bf16.gguf"
+      ],
+      "size_bytes": 15277379424
+    },
+    "ace_step_xl_sft_bf16": {
+      "repo": "CaptainArni/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/xl-sft/ace-step-1.5-xl-sft-bf16.gguf"
+      ],
+      "size_bytes": 15277585088
+    },
+    "ace_step_xl_turbo_q8dit": {
+      "repo": "CaptainArni/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/xl-turbo-q8dit/ace-step-1.5-xl-turbo-q8dit.gguf"
+      ],
+      "size_bytes": 10710565056
+    },
+    "ace_step_xl_sft_q8dit": {
+      "repo": "CaptainArni/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ACE-Step1.5-GGUF/xl-sft-q8dit/ace-step-1.5-xl-sft-q8dit.gguf"
+      ],
+      "size_bytes": 10710562816
+    },
+    "apollo_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Apollo-GGUF/apollo-orig.gguf"
+      ],
+      "size_bytes": 66398592
+    },
+    "ast_audioset_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "AST-AudioSet-GGUF/ast-audioset-f32.gguf"
+      ],
+      "size_bytes": 346437760
+    },
+    "audio8_tts_preview_0_6b_q8_0": {
+      "repo": "js-byte/Audio8-TTS-Preview-0.6b-GGUF",
+      "revision": "main",
+      "files": [
+        "audio8-tts-preview-0.6b-q8_0.gguf"
+      ],
+      "size_bytes": 1429545312
+    },
+    "audio_flamingo_next_q4_k": {
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "files": [
+        "audio-flamingo-next-q4_k.gguf"
+      ],
+      "size_bytes": 5455139584
+    },
+    "audio_flamingo_next_q8_0": {
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "files": [
+        "audio-flamingo-next-q8_0.gguf"
+      ],
+      "size_bytes": 9312869120
+    },
+    "audio_flamingo_next_bf16": {
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "files": [
+        "audio-flamingo-next-bf16.gguf"
+      ],
+      "size_bytes": 16546111968
+    },
+    "audio_flamingo_3_q4_k": {
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "files": [
+        "audio-flamingo-3-q4_k.gguf"
+      ],
+      "size_bytes": 5459592448
+    },
+    "audio_flamingo_3_q8_0": {
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "files": [
+        "audio-flamingo-3-q8_0.gguf"
+      ],
+      "size_bytes": 9317321984
+    },
+    "audio_flamingo_3_bf16": {
+      "repo": "audio-cpp/Audio-Flamingo-GGUF",
+      "revision": "main",
+      "files": [
+        "audio-flamingo-3-bf16.gguf"
+      ],
+      "size_bytes": 16550564800
+    },
+    "audiosr_basic_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "AudioSR-GGUF/audiosr-basic-f32.gguf"
+      ],
+      "size_bytes": 6177855616
+    },
+    "auk_base_f32": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-base-f32.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 6133657339
+    },
+    "auk_base_f16": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-base-f16.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 3072580091
+    },
+    "auk_base_q8_0": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-base-q8_0.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 1650789051
+    },
+    "auk_flash_f32": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-flash-f32.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 6133657339
+    },
+    "auk_flash_f16": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-flash-f16.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 3072580091
+    },
+    "auk_flash_q8_0": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-flash-q8_0.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 1650789051
+    },
+    "auk_qwen_bf16": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "qwen2.5-omni-3b-bf16.gguf",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 7458804731
+    },
+    "auk_qwen_q8_0": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "qwen2.5-omni-3b-q8_0.gguf",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 4265395451
+    },
+    "auk_vae_f32": {
+      "repo": "audio-cpp/AuK-Base-and-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "auk-vae-f32.gguf",
+        "config/auk-base.yaml",
+        "config/auk-flash.yaml",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json"
+      ],
+      "size_bytes": 648795195
+    },
+    "breeze_tts_2_q4_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Breeze-TTS-2-GGUF/breeze-tts-2-q4_0.gguf"
+      ],
+      "size_bytes": 3794799296
+    },
+    "breeze_tts_2_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Breeze-TTS-2-GGUF/breeze-tts-2-q8_0.gguf"
+      ],
+      "size_bytes": 5079668352
+    },
+    "breeze_tts_2_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Breeze-TTS-2-GGUF/breeze-tts-2-bf16.gguf"
+      ],
+      "size_bytes": 7342916800
+    },
+    "bs_roformer_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "BS-RoFormer-ep368-GGUF/bs-roformer-ep368-q8_0.gguf"
+      ],
+      "size_bytes": 172532256
+    },
+    "canary_180m_flash_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Canary-180M-Flash-GGUF/canary-180m-flash-f32.gguf"
+      ],
+      "size_bytes": 757871168
+    },
+    "canary_180m_flash_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Canary-180M-Flash-GGUF/canary-180m-flash-q8_0.gguf"
+      ],
+      "size_bytes": 249496128
+    },
+    "ced_tiny_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CED-GGUF/ced-tiny-f32.gguf"
+      ],
+      "size_bytes": 22130464
+    },
+    "ced_mini_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CED-GGUF/ced-mini-f32.gguf"
+      ],
+      "size_bytes": 38904352
+    },
+    "ced_small_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CED-GGUF/ced-small-f32.gguf"
+      ],
+      "size_bytes": 86607904
+    },
+    "ced_base_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CED-GGUF/ced-base-f32.gguf"
+      ],
+      "size_bytes": 342964768
+    },
+    "chatterbox_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Chatterbox-GGUF/chatterbox-q8_0.gguf"
+      ],
+      "size_bytes": 2088393668
+    },
+    "chatterbox_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Chatterbox-GGUF/chatterbox-f16.gguf"
+      ],
+      "size_bytes": 3744360386
+    },
+    "chatterbox_turbo_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Chatterbox-Turbo-GGUF/chatterbox-turbo-q8_0.gguf"
+      ],
+      "size_bytes": 699101408
+    },
+    "citrinet_asr_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Citrinet-ASR-GGUF/citrinet-asr-q8_0.gguf"
+      ],
+      "size_bytes": 40574432
+    },
+    "cohere_transcribe_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Cohere-Transcribe-GGUF/cohere-transcribe-03-2026-bf16.gguf"
+      ],
+      "size_bytes": 4134852224
+    },
+    "cohere_transcribe_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Cohere-Transcribe-GGUF/cohere-transcribe-03-2026-q8_0.gguf"
+      ],
+      "size_bytes": 2438863008
+    },
+    "cohere_transcribe_q4_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Cohere-Transcribe-GGUF/cohere-transcribe-03-2026-q4_0.gguf"
+      ],
+      "size_bytes": 1534335392
+    },
+    "confucius4_r2t2_q8_0": {
+      "repo": "davidxifeng/Confucius4-R2T2-gguf",
+      "revision": "main",
+      "files": [
+        "r2t2-q8_0.gguf"
+      ],
+      "size_bytes": 2477512064
+    },
+    "confucius4_r2t2_f16": {
+      "repo": "davidxifeng/Confucius4-R2T2-gguf",
+      "revision": "main",
+      "files": [
+        "r2t2-f16.gguf"
+      ],
+      "size_bytes": 4092155264
+    },
+    "confucius4_r2t2_q4_k_m": {
+      "repo": "Nairod785/Confucius4-R2T2-Q4_K_M-GGUF",
+      "revision": "b1ea19256fb77a8d8ab7b091dc75378e15952605",
+      "files": [
+        "r2t2-q4_k_m.gguf"
+      ],
+      "size_bytes": 1186939968
+    },
+    "confucius4_tts_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Confucius4-TTS-GGUF/confucius4-tts-orig.gguf"
+      ],
+      "size_bytes": 8192757760
+    },
+    "controlfoley_large_44k_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ControlFoley-GGUF/controlfoley-large-44k-f32.gguf"
+      ],
+      "size_bytes": 19972036064
+    },
+    "controlfoley_large_44k_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "ControlFoley-GGUF/controlfoley-large-44k-q8_0.gguf"
+      ],
+      "size_bytes": 12556682464
+    },
+    "cosyvoice3_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CosyVoice3-GGUF/cosyvoice3-q8_0.gguf"
+      ],
+      "size_bytes": 2257658080
+    },
+    "cosyvoice3_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CosyVoice3-GGUF/cosyvoice3-f32.gguf"
+      ],
+      "size_bytes": 6995036608
+    },
+    "crisperwhisper_2_large_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CrisperWhisper2.0-GGUF/crisperwhisper-2-large-bf16.gguf"
+      ],
+      "size_bytes": 3092563712
+    },
+    "crisperwhisper_2_large_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CrisperWhisper2.0-GGUF/crisperwhisper-2-large-q8_0.gguf"
+      ],
+      "size_bytes": 1716306528
+    },
+    "crisperwhisper_2_large_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "CrisperWhisper2.0-GGUF/crisperwhisper-2-large-q4_k.gguf"
+      ],
+      "size_bytes": 982302624
+    },
+    "dots_tts_soar_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DotTTS-SOAR-GGUF/dots-tts-soar-q8_0.gguf"
+      ],
+      "size_bytes": 2962749632
+    },
+    "dots_tts_soar_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DotTTS-SOAR-GGUF/dots-tts-soar-bf16.gguf"
+      ],
+      "size_bytes": 4788730464
+    },
+    "dots_tts_mf_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DotTTS-MF-GGUF/dots-tts-mf-q8_0.gguf"
+      ],
+      "size_bytes": 2965375840
+    },
+    "dots_tts_mf_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DotTTS-MF-GGUF/dots-tts-mf-bf16.gguf"
+      ],
+      "size_bytes": 4791356672
+    },
+    "dots_tts_edit_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DotTTS-Edit-GGUF/dots-tts-edit-q8_0.gguf"
+      ],
+      "size_bytes": 2962805408
+    },
+    "dots_tts_edit_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DotTTS-Edit-GGUF/dots-tts-edit-bf16.gguf"
+      ],
+      "size_bytes": 4788786240
+    },
+    "dramabox_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "DramaBox-GGUF/dramabox-q8_0.gguf"
+      ],
+      "size_bytes": 18942803808
+    },
+    "echo_tts_q8_0": {
+      "repo": "dignome/Echo-TTS",
+      "revision": "919681c9906c88963352d5f96e0f732ddd3989ce",
+      "files": [
+        "echo-tts-q8_0.gguf"
+      ],
+      "size_bytes": 3028207456
+    },
+    "echo_tts_f16": {
+      "repo": "dignome/Echo-TTS",
+      "revision": "919681c9906c88963352d5f96e0f732ddd3989ce",
+      "files": [
+        "echo-tts-f16.gguf"
+      ],
+      "size_bytes": 5546617696
+    },
+    "habibi_unified": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-unified/habibi-unified-orig.gguf",
+        "habibi-unified/vocab.txt"
+      ],
+      "size_bytes": 1403201712
+    },
+    "vocos_mel_24khz": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "vocos-mel-24khz/vocos-mel-24khz-orig.gguf"
+      ],
+      "size_bytes": 54351520
+    },
+    "habibi_alg": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-alg/habibi-alg-orig.gguf",
+        "habibi-alg/vocab.txt"
+      ],
+      "size_bytes": 1403138544
+    },
+    "habibi_egy": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-egy/habibi-egy-orig.gguf",
+        "habibi-egy/vocab.txt"
+      ],
+      "size_bytes": 1403243375
+    },
+    "habibi_irq": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-irq/habibi-irq-orig.gguf",
+        "habibi-irq/vocab.txt"
+      ],
+      "size_bytes": 1403162613
+    },
+    "habibi_mar": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-mar/habibi-mar-orig.gguf",
+        "habibi-mar/vocab.txt"
+      ],
+      "size_bytes": 1403152933
+    },
+    "habibi_msa": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-msa/habibi-msa-orig.gguf",
+        "habibi-msa/vocab.txt"
+      ],
+      "size_bytes": 1403070770
+    },
+    "habibi_sau": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-sau/habibi-sau-orig.gguf",
+        "habibi-sau/vocab.txt"
+      ],
+      "size_bytes": 1403148831
+    },
+    "habibi_uae": {
+      "repo": "trklou/audio.cpp",
+      "revision": "main",
+      "files": [
+        "habibi-uae/habibi-uae-orig.gguf",
+        "habibi-uae/vocab.txt"
+      ],
+      "size_bytes": 1403159087
+    },
+    "firered_audio_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedAudio-GGUF/firered-audio-orig.gguf"
+      ],
+      "size_bytes": 25023729952
+    },
+    "firered_audio_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedAudio-GGUF/firered-audio-q8_0.gguf"
+      ],
+      "size_bytes": 13974618784
+    },
+    "firered_vad_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedVAD-GGUF/firered-vad-f32.gguf"
+      ],
+      "size_bytes": 2368032
+    },
+    "firered_stream_vad_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedVAD-GGUF/firered-stream-vad-f32.gguf"
+      ],
+      "size_bytes": 2284288
+    },
+    "fireredtts3_instruct_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedTTS3-Instruct-GGUF/fireredtts3-instruct-orig.gguf"
+      ],
+      "size_bytes": 12264720864
+    },
+    "fireredtts3_instruct_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedTTS3-Instruct-GGUF/fireredtts3-instruct-q8_0.gguf"
+      ],
+      "size_bytes": 4149192928
+    },
+    "fireredtts3_base_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedTTS3-Base-GGUF/fireredtts3-base-orig.gguf"
+      ],
+      "size_bytes": 12301253120
+    },
+    "fireredtts3_base_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "FireRedTTS3-Base-GGUF/fireredtts3-base-q8_0.gguf"
+      ],
+      "size_bytes": 4180334848
+    },
+    "fish_audio_s2_pro_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-q8_0.gguf"
+      ],
+      "size_bytes": 6317911232
+    },
+    "fish_audio_s2_pro_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Fish-Audio-S2-Pro-GGUF/fish-audio-s2-pro-bf16.gguf"
+      ],
+      "size_bytes": 10229278080
+    },
+    "fish_drama3_q4_experts_q8_backbone": {
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "files": [
+        "drama-3-backbone-8bit-experts-Q4_K_S.gguf"
+      ],
+      "size_bytes": 24596497888
+    },
+    "fish_drama3_q3_experts_q8_backbone": {
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "files": [
+        "drama-3-backbone-8bit-experts-Q3_K_S.gguf"
+      ],
+      "size_bytes": 20325196992
+    },
+    "fish_drama3_q2_experts_q8_backbone": {
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "files": [
+        "drama-3-backbone-8bit-experts-Q2_K.gguf"
+      ],
+      "size_bytes": 17053639872
+    },
+    "fish_drama3_q4_backbone": {
+      "repo": "Jmica/Drama-3-GGUF",
+      "revision": "main",
+      "files": [
+        "drama-3-backbone-4bit-experts-Q4_K_S.gguf"
+      ],
+      "size_bytes": 23386029088
+    },
+    "fun_asr_nano_2512_q8_0": {
+      "repo": "FunAudioLLM/Fun-ASR-Nano-2512-GGUF",
+      "revision": "ce72677f84900f0dc57f498ace253bfb3c9155b6",
+      "files": [
+        "fun-asr-nano-2512-q8_0.gguf"
+      ],
+      "size_bytes": 1045334432
+    },
+    "fun_asr_nano_2512_f16": {
+      "repo": "FunAudioLLM/Fun-ASR-Nano-2512-GGUF",
+      "revision": "ce72677f84900f0dc57f498ace253bfb3c9155b6",
+      "files": [
+        "fun-asr-nano-2512-f16.gguf"
+      ],
+      "size_bytes": 1675708832
+    },
+    "gigaam_v3_ctc_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-v3-ctc-f16.gguf"
+      ],
+      "size_bytes": 441594240
+    },
+    "gigaam_v3_rnnt_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-v3-rnnt-f16.gguf"
+      ],
+      "size_bytes": 446260224
+    },
+    "gigaam_v3_e2e_ctc_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-v3-e2e-ctc-f16.gguf"
+      ],
+      "size_bytes": 442520704
+    },
+    "gigaam_v3_e2e_rnnt_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-v3-e2e-rnnt-f16.gguf"
+      ],
+      "size_bytes": 449056064
+    },
+    "gigaam_multilingual_ctc_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-multilingual-ctc-f32.gguf"
+      ],
+      "size_bytes": 883071840
+    },
+    "gigaam_multilingual_ctc_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-multilingual-ctc-f16.gguf"
+      ],
+      "size_bytes": 442339680
+    },
+    "gigaam_multilingual_large_ctc_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-multilingual-large-ctc-f32.gguf"
+      ],
+      "size_bytes": 2341443040
+    },
+    "gigaam_multilingual_large_ctc_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "GigaAM-ASR-GGUF/gigaam-multilingual-large-ctc-f16.gguf"
+      ],
+      "size_bytes": 1172282848
+    },
+    "glm_tts_q8_0": {
+      "repo": "mirek190/audio.cpp",
+      "revision": "main",
+      "files": [
+        "Text to audio (TTS)/GLM-TTS_Q8.gguf"
+      ],
+      "size_bytes": 5143764640
+    },
+    "granite5asr_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Granite-Speech-5.0-470M-TurboCTC-GGUF/granite-speech-5.0-470m-turboctc-q8_0.gguf"
+      ],
+      "size_bytes": 504717376
+    },
+    "heartmula_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "HeartMuLa-GGUF/heartmula-q8_0.gguf"
+      ],
+      "size_bytes": 7659762592
+    },
+    "heartmula_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "HeartMuLa-GGUF/heartmula-f16.gguf"
+      ],
+      "size_bytes": 11204759552
+    },
+    "higgs_audio_stt_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Higgs-Audio-v3-STT-GGUF/higgs-audio-v3-stt-q8_0.gguf"
+      ],
+      "size_bytes": 3158310848
+    },
+    "higgs_audio_stt_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Higgs-Audio-v3-STT-GGUF/higgs-audio-v3-stt-f16.gguf"
+      ],
+      "size_bytes": 5367453248
+    },
+    "higgs_audio_tts_4b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-q8_0.gguf"
+      ],
+      "size_bytes": 5095354048
+    },
+    "higgs_audio_tts_4b_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Higgs-Audio-v3-TTS-4B-GGUF/higgs-audio-v3-tts-4b-bf16.gguf"
+      ],
+      "size_bytes": 8501587648
+    },
+    "htdemucs_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "HTDemucs-GGUF/htdemucs-q8_0.gguf"
+      ],
+      "size_bytes": 61940768
+    },
+    "htdemucs_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "HTDemucs-GGUF/htdemucs-f16.gguf"
+      ],
+      "size_bytes": 84059168
+    },
+    "htdemucs_6stems_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "HTDemucs-6stems-GGUF/htdemucs-6stems-q8_0.gguf"
+      ],
+      "size_bytes": 42477600
+    },
+    "htdemucs_6stems_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "HTDemucs-6stems-GGUF/htdemucs-6stems-f16.gguf"
+      ],
+      "size_bytes": 54919200
+    },
+    "hviske_asr_q8_0": {
+      "repo": "mirek190/audio.cpp",
+      "revision": "main",
+      "files": [
+        "Audio to text (ASR)/hviske-v5.3_Q8.gguf"
+      ],
+      "size_bytes": 2436359808
+    },
+    "hviske_asr_v6_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Hviske-v6-GGUF/hviske-v6-bf16.gguf"
+      ],
+      "size_bytes": 2803839616
+    },
+    "hviske_asr_v6_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Hviske-v6-GGUF/hviske-v6-q8_0.gguf"
+      ],
+      "size_bytes": 1650365056
+    },
+    "index_echo_s2tt_2b_orig": {
+      "repo": "audio-cpp/Index-Echo-S2TT-GGUF",
+      "revision": "main",
+      "files": [
+        "index-echo-s2tt-2b-orig.gguf"
+      ],
+      "size_bytes": 5106065312
+    },
+    "index_echo_s2tt_2b_q8_0": {
+      "repo": "audio-cpp/Index-Echo-S2TT-GGUF",
+      "revision": "main",
+      "files": [
+        "index-echo-s2tt-2b-q8_0.gguf"
+      ],
+      "size_bytes": 3191468640
+    },
+    "index_echo_s2tt_2b_q4_k": {
+      "repo": "audio-cpp/Index-Echo-S2TT-GGUF",
+      "revision": "main",
+      "files": [
+        "index-echo-s2tt-2b-q4_k.gguf"
+      ],
+      "size_bytes": 2292544096
+    },
+    "index_echo_s2tt_9b_orig": {
+      "repo": "audio-cpp/Index-Echo-S2TT-GGUF",
+      "revision": "main",
+      "files": [
+        "index-echo-s2tt-9b-orig.gguf"
+      ],
+      "size_bytes": 19272908512
+    },
+    "index_echo_s2tt_9b_q8_0": {
+      "repo": "audio-cpp/Index-Echo-S2TT-GGUF",
+      "revision": "main",
+      "files": [
+        "index-echo-s2tt-9b-q8_0.gguf"
+      ],
+      "size_bytes": 11205586016
+    },
+    "index_tts2_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "IndexTTS2-GGUF/index-tts2-q8_0.gguf"
+      ],
+      "size_bytes": 3633888608
+    },
+    "index_tts2_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "IndexTTS2-GGUF/index-tts2-f16.gguf"
+      ],
+      "size_bytes": 4646898304
+    },
+    "index_tts2_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "IndexTTS2-GGUF/index-tts2-orig.gguf"
+      ],
+      "size_bytes": 8084552000
+    },
+    "index_tts2_5_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "IndexTTS2.5-GGUF/index-tts2_5-q8_0.gguf"
+      ],
+      "size_bytes": 3502955328
+    },
+    "index_tts2_5_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "IndexTTS2.5-GGUF/index-tts2_5-f16.gguf"
+      ],
+      "size_bytes": 4547355072
+    },
+    "index_tts2_5_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "IndexTTS2.5-GGUF/index-tts2_5-orig.gguf"
+      ],
+      "size_bytes": 7885093440
+    },
+    "inflect_micro_v2_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Inflect-Micro-v2-GGUF/inflect-micro-v2-orig.gguf"
+      ],
+      "size_bytes": 72082176
+    },
+    "irodori_tts_v4_small_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4-small-q8_0.gguf"
+      ],
+      "size_bytes": 1368991360
+    },
+    "irodori_tts_v4_1_anime_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4.1-anime-q8_0.gguf"
+      ],
+      "size_bytes": 1112547264
+    },
+    "irodori_tts_v4_small_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-v4-Small-GGUF/irodori-tts-v4-small-f16.gguf"
+      ],
+      "size_bytes": 1762148352
+    },
+    "irodori_tts_600m_v3_voicedesign_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-600M-v3-VoiceDesign-GGUF/irodori-tts-600m-v3-voicedesign-q8_0.gguf"
+      ],
+      "size_bytes": 1272140064
+    },
+    "irodori_tts_600m_v3_voicedesign_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-600M-v3-VoiceDesign-GGUF/irodori-tts-600m-v3-voicedesign-f16.gguf"
+      ],
+      "size_bytes": 1463787680
+    },
+    "irodori_tts_500m_v3_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-500M-v3-GGUF/irodori-tts-500m-v3-q8_0.gguf"
+      ],
+      "size_bytes": 1093739584
+    },
+    "irodori_tts_500m_v3_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Irodori-TTS-500M-v3-GGUF/irodori-tts-500m-v3-f16.gguf"
+      ],
+      "size_bytes": 1254813120
+    },
+    "kitten_tts_mini_0_8_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "KittenTTS-GGUF/kitten-tts-mini-0.8-orig.gguf"
+      ],
+      "size_bytes": 302167104
+    },
+    "kitten_tts2_q8_0": {
+      "repo": "dignome/kitten_tts2",
+      "revision": "main",
+      "files": [
+        "LICENSE",
+        "NOTICE",
+        "SHA256SUMS",
+        "kitten-tts2-native-q8-multilingual.gguf",
+        "native/LICENSE",
+        "speaker/LICENSE"
+      ],
+      "size_bytes": 3282141869
+    },
+    "kokoro_82m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Kokoro-82M-GGUF/kokoro-82m-q8_0.gguf"
+      ],
+      "size_bytes": 189549408
+    },
+    "kokoro_82m_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Kokoro-82M-GGUF/kokoro-82m-bf16.gguf"
+      ],
+      "size_bytes": 211954816
+    },
+    "kroko_asr_community_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Kroko-ASR-GGUF/kroko-en-community-64-l-q8_0.gguf"
+      ],
+      "size_bytes": 167756928
+    },
+    "kugelaudio_0_open_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "KugelAudio-0-Open-GGUF/kugelaudio-0-open-bf16.gguf"
+      ],
+      "size_bytes": 17290741122
+    },
+    "kugelaudio_0_open_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "KugelAudio-0-Open-GGUF/kugelaudio-0-open-q8_0.gguf"
+      ],
+      "size_bytes": 9752398658
+    },
+    "kugelaudio_0_open_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "KugelAudio-0-Open-GGUF/kugelaudio-0-open-q4_k.gguf"
+      ],
+      "size_bytes": 5732997442
+    },
+    "lfm2_audio_1_5b_q8_0": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-GGUF",
+      "revision": "7d525f883a077e20afb782f2ff618edcae0e39e4",
+      "files": [
+        "LFM2.5-Audio-1.5B-Q8_0.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-Q8_0.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-Q8_0.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-Q8_0.gguf"
+      ],
+      "size_bytes": 1822397120
+    },
+    "lfm2_audio_1_5b_f16": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-GGUF",
+      "revision": "7d525f883a077e20afb782f2ff618edcae0e39e4",
+      "files": [
+        "LFM2.5-Audio-1.5B-F16.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-F16.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-F16.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-F16.gguf"
+      ],
+      "size_bytes": 3331991168
+    },
+    "lfm2_audio_1_5b_q4_0": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-GGUF",
+      "revision": "7d525f883a077e20afb782f2ff618edcae0e39e4",
+      "files": [
+        "LFM2.5-Audio-1.5B-Q4_0.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-Q4_0.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-Q4_0.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-Q4_0.gguf"
+      ],
+      "size_bytes": 1074794688
+    },
+    "lfm2_audio_1_5b_jp_q8_0": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-JP-GGUF",
+      "revision": "64b96718b341dbd5650f9e85627cecdcbd4ac61b",
+      "files": [
+        "LFM2.5-Audio-1.5B-JP-Q8_0.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-JP-Q8_0.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-JP-Q8_0.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-JP-Q8_0.gguf"
+      ],
+      "size_bytes": 1820023680
+    },
+    "lfm2_audio_1_5b_jp_f16": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-JP-GGUF",
+      "revision": "64b96718b341dbd5650f9e85627cecdcbd4ac61b",
+      "files": [
+        "LFM2.5-Audio-1.5B-JP-F16.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-JP-F16.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-JP-F16.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-JP-F16.gguf"
+      ],
+      "size_bytes": 3302879040
+    },
+    "lfm2_audio_1_5b_jp_f32": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-JP-GGUF",
+      "revision": "64b96718b341dbd5650f9e85627cecdcbd4ac61b",
+      "files": [
+        "LFM2.5-Audio-1.5B-JP-F32.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-JP-F32.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-JP-F32.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-JP-F32.gguf"
+      ],
+      "size_bytes": 6466303808
+    },
+    "lfm2_audio_1_5b_jp_q4_0": {
+      "repo": "LiquidAI/LFM2.5-Audio-1.5B-JP-GGUF",
+      "revision": "64b96718b341dbd5650f9e85627cecdcbd4ac61b",
+      "files": [
+        "LFM2.5-Audio-1.5B-JP-Q4_0.gguf",
+        "mmproj-LFM2.5-Audio-1.5B-JP-Q4_0.gguf",
+        "tokenizer-LFM2.5-Audio-1.5B-JP-Q4_0.gguf",
+        "vocoder-LFM2.5-Audio-1.5B-JP-Q4_0.gguf"
+      ],
+      "size_bytes": 1072421248
+    },
+    "liveavatar_nvfp4_lora": {
+      "repo": "audio-cpp/LiveAvatar-GGUF",
+      "revision": "main",
+      "files": [
+        "Wan2.2-S2V-14B-NVFP4-LORA.gguf",
+        "Wan2.2-S2V-Support-Q4_K_S-F16.gguf",
+        "Wan2.2-S2V-VAE-F16.gguf"
+      ],
+      "size_bytes": 18242420032
+    },
+    "magpie_tts_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MagpieTTS-Multilingual-357M-GGUF/magpie-tts-multilingual-357m-orig.gguf"
+      ],
+      "size_bytes": 1912137280
+    },
+    "magpie_tts_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MagpieTTS-Multilingual-357M-GGUF/magpie-tts-multilingual-357m-q8_0.gguf"
+      ],
+      "size_bytes": 1562142912
+    },
+    "maya1_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Maya1-GGUF/maya1-orig.gguf"
+      ],
+      "size_bytes": 6682824288
+    },
+    "maya1_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Maya1-GGUF/maya1-q8_0.gguf"
+      ],
+      "size_bytes": 4040216160
+    },
+    "meanvc2_120ms_40ms_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MeanVC2-GGUF/meanvc2-120ms-40ms-fp32.gguf"
+      ],
+      "size_bytes": 1629326784
+    },
+    "meanvc2_120ms_40ms_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MeanVC2-GGUF/meanvc2-120ms-40ms-q4_k.gguf"
+      ],
+      "size_bytes": 342368032
+    },
+    "mel_band_roformer_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Mel-Band-RoFormer-GGUF/mel-band-roformer-q8_0.gguf"
+      ],
+      "size_bytes": 251748928
+    },
+    "mel_band_roformer_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Mel-Band-RoFormer-GGUF/mel-band-roformer-f16.gguf"
+      ],
+      "size_bytes": 456514816
+    },
+    "micro_wake_word_okay_nabu_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MicroWakeWord-GGUF/micro-wake-word-okay-nabu-f32.gguf"
+      ],
+      "size_bytes": 186912
+    },
+    "midashenglm_gen_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MiDashengLM-Gen-GGUF/midashenglm-gen-f32.gguf"
+      ],
+      "size_bytes": 11548333728
+    },
+    "midashenglm_gen_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MiDashengLM-Gen-GGUF/midashenglm-gen-q8_0.gguf"
+      ],
+      "size_bytes": 3381370752
+    },
+    "minimax_h3_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/chat_template.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/merges.txt",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/preprocessor_config.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/tokenizer.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/tokenizer_config.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/video_preprocessor_config.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/vocab.json",
+        "MiniMax-H3-Q4-GGUF/audio_vae_folded_f16.gguf",
+        "MiniMax-H3-Q4-GGUF/configuration.json",
+        "MiniMax-H3-Q4-GGUF/dit.gguf",
+        "MiniMax-H3-Q4-GGUF/text_encoder_q4_k.gguf",
+        "MiniMax-H3-Q4-GGUF/video_vae.gguf"
+      ],
+      "size_bytes": 32443213394
+    },
+    "minimax_h3_q4_k_int8_dit": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/chat_template.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/merges.txt",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/preprocessor_config.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/tokenizer.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/tokenizer_config.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/video_preprocessor_config.json",
+        "MiniMax-H3-Q4-GGUF/FL2VA/processor/vocab.json",
+        "MiniMax-H3-Q4-GGUF/audio_vae_folded_f16.gguf",
+        "MiniMax-H3-Q4-GGUF/configuration.json",
+        "MiniMax-H3-Q4-GGUF/dit_int8.gguf",
+        "MiniMax-H3-Q4-GGUF/text_encoder_q4_k.gguf",
+        "MiniMax-H3-Q4-GGUF/video_vae.gguf"
+      ],
+      "size_bytes": 34363425650
+    },
+    "minimax_music3_q4_0": {
+      "repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "revision": "main",
+      "files": [
+        "condition_encoder.gguf",
+        "config.json",
+        "config/condition_encoder.json",
+        "config/language_model.json",
+        "config/rvq_depth_decoder.json",
+        "config/transformer.json",
+        "config/vocoder.json",
+        "language_model_q4_0.gguf",
+        "rvq_depth_decoder_q8_0.gguf",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json",
+        "transformer_q4_0.gguf",
+        "vocoder.gguf"
+      ],
+      "size_bytes": 8446098960
+    },
+    "minimax_music3_q8_0": {
+      "repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "revision": "main",
+      "files": [
+        "condition_encoder.gguf",
+        "config.json",
+        "config/condition_encoder.json",
+        "config/language_model.json",
+        "config/rvq_depth_decoder.json",
+        "config/transformer.json",
+        "config/vocoder.json",
+        "language_model_q8_0.gguf",
+        "rvq_depth_decoder_q8_0.gguf",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json",
+        "transformer_q8_0.gguf",
+        "vocoder.gguf"
+      ],
+      "size_bytes": 13539032592
+    },
+    "minimax_music3_bf16": {
+      "repo": "audio-cpp/MiniMax-Music3-GGUF",
+      "revision": "main",
+      "files": [
+        "condition_encoder.gguf",
+        "config.json",
+        "config/condition_encoder.json",
+        "config/language_model.json",
+        "config/rvq_depth_decoder.json",
+        "config/transformer.json",
+        "config/vocoder.json",
+        "language_model_bf16.gguf",
+        "rvq_depth_decoder_bf16.gguf",
+        "tokenizer/tokenizer.json",
+        "tokenizer/tokenizer_config.json",
+        "transformer_bf16.gguf",
+        "vocoder.gguf"
+      ],
+      "size_bytes": 28517573328
+    },
+    "miocodec_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-q8_0.gguf"
+      ],
+      "size_bytes": 299066464
+    },
+    "miocodec_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-f16.gguf"
+      ],
+      "size_bytes": 452910080
+    },
+    "miocodec_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MioCodec-25Hz-44.1kHz-v2-GGUF/miocodec-25hz-44khz-v2-orig.gguf"
+      ],
+      "size_bytes": 905706656
+    },
+    "miotts_1_7b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MioTTS-1.7B-GGUF/miotts-1.7b-q8_0.gguf"
+      ],
+      "size_bytes": 2197326752
+    },
+    "miotts_1_7b_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MioTTS-1.7B-GGUF/miotts-1.7b-bf16.gguf"
+      ],
+      "size_bytes": 3518532512
+    },
+    "miotts_1_7b_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MioTTS-1.7B-GGUF/miotts-1.7b-orig.gguf"
+      ],
+      "size_bytes": 3518532512
+    },
+    "moonshine_streaming_tiny_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Moonshine-Streaming-GGUF/moonshine-streaming-tiny-q8_0.gguf"
+      ],
+      "size_bytes": 60408448
+    },
+    "moonshine_streaming_small_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Moonshine-Streaming-GGUF/moonshine-streaming-small-q8_0.gguf"
+      ],
+      "size_bytes": 300621792
+    },
+    "moonshine_streaming_medium_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Moonshine-Streaming-GGUF/moonshine-streaming-medium-q8_0.gguf"
+      ],
+      "size_bytes": 315584192
+    },
+    "moss_transcribe_diarize_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-Transcribe-Diarize-GGUF/moss-transcribe-diarize-bf16.gguf"
+      ],
+      "size_bytes": 1833018080
+    },
+    "moss_transcribe_diarize_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-Transcribe-Diarize-GGUF/moss-transcribe-diarize-q8_0.gguf"
+      ],
+      "size_bytes": 1132110560
+    },
+    "moss_transcribe_diarize_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-Transcribe-Diarize-GGUF/moss-transcribe-diarize-q4_k.gguf"
+      ],
+      "size_bytes": 758293216
+    },
+    "moss_tts_local_v1_5_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-TTS-Local-v1.5-GGUF/moss-tts-local-v1.5-q8_0.gguf"
+      ],
+      "size_bytes": 7512220768
+    },
+    "moss_tts_local_v1_5_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-TTS-Local-v1.5-GGUF/moss-tts-local-v1.5-bf16.gguf"
+      ],
+      "size_bytes": 13367797280
+    },
+    "moss_tts_nano_100m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-TTS-Nano-100M-GGUF/moss-tts-nano-100m-q8_0.gguf"
+      ],
+      "size_bytes": 193337984
+    },
+    "moss_tts_nano_100m_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-TTS-Nano-100M-GGUF/moss-tts-nano-100m-bf16.gguf"
+      ],
+      "size_bytes": 332423040
+    },
+    "moss_tts_v15_q8_0_codec_f16": {
+      "repo": "christopherthompson81/MOSS-TTS-v1.5-GGUF",
+      "revision": "main",
+      "files": [
+        "moss_tts_v15_q8_0_codec_f16.gguf"
+      ],
+      "size_bytes": 13184125376
+    },
+    "moss_tts_v15_q4_k_codec_f16": {
+      "repo": "christopherthompson81/MOSS-TTS-v1.5-GGUF",
+      "revision": "main",
+      "files": [
+        "moss_tts_v15_q4_k_codec_f16.gguf"
+      ],
+      "size_bytes": 9258125760
+    },
+    "moss_tts_v15_bf16_codec_f16": {
+      "repo": "christopherthompson81/MOSS-TTS-v1.5-GGUF",
+      "revision": "main",
+      "files": [
+        "moss_tts_v15_bf16_codec_f16.gguf"
+      ],
+      "size_bytes": 20545374656
+    },
+    "moss_ttsd_q8_0_codec_f16": {
+      "repo": "christopherthompson81/MOSS-TTSD-GGUF",
+      "revision": "main",
+      "files": [
+        "moss_ttsd_q8_0_codec_f16.gguf"
+      ],
+      "size_bytes": 13041314784
+    },
+    "moss_ttsd_q4_k_codec_f16": {
+      "repo": "christopherthompson81/MOSS-TTSD-GGUF",
+      "revision": "main",
+      "files": [
+        "moss_ttsd_q4_k_codec_f16.gguf"
+      ],
+      "size_bytes": 10195508192
+    },
+    "moss_ttsd_bf16_codec_f16": {
+      "repo": "christopherthompson81/MOSS-TTSD-GGUF",
+      "revision": "main",
+      "files": [
+        "moss_ttsd_bf16_codec_f16.gguf"
+      ],
+      "size_bytes": 20276612064
+    },
+    "moss_voicegen_bf16_codec_f16_decode": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MOSS-VoiceGenerator-GGUF/moss_voicegen_bf16_codec_f16_decode.gguf"
+      ],
+      "size_bytes": 6022979936
+    },
+    "mossformer2_ss_16k_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MossFormer2-GGUF/mossformer2-ss-16k-f32.gguf"
+      ],
+      "size_bytes": 223122916
+    },
+    "mossformer2_ss_16k_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MossFormer2-GGUF/mossformer2-ss-16k-f16.gguf"
+      ],
+      "size_bytes": 112087076
+    },
+    "muscriptor_small_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "MuScriptor-Small-GGUF/muscriptor-small-f32.gguf"
+      ],
+      "size_bytes": 411908672
+    },
+    "nemotron_3_diar_bf16": {
+      "repo": "audio-cpp/Nemotron-3-Diarization-GGUF",
+      "revision": "main",
+      "files": [
+        "nemotron-3-diarization-bf16.gguf"
+      ],
+      "size_bytes": 198720928
+    },
+    "nemotron_3_diar_q8_0": {
+      "repo": "audio-cpp/Nemotron-3-Diarization-GGUF",
+      "revision": "main",
+      "files": [
+        "nemotron-3-diarization-q8_0.gguf"
+      ],
+      "size_bytes": 106675136
+    },
+    "nemotron_asr_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Nemotron-3.5-ASR-Streaming-0.6B-GGUF/nemotron-3.5-asr-streaming-0.6b-q8_0.gguf"
+      ],
+      "size_bytes": 930625888
+    },
+    "nemotron_asr_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Nemotron-3.5-ASR-Streaming-0.6B-GGUF/nemotron-3.5-asr-streaming-0.6b-f16.gguf"
+      ],
+      "size_bytes": 1277716512
+    },
+    "neutts_2e_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "NeuTTS-2E-GGUF/neutts-2e-orig.gguf"
+      ],
+      "size_bytes": 3016181288
+    },
+    "niagara_19m_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Niagara-ASR-GGUF/niagara-19m-batch.en-f32.gguf"
+      ],
+      "size_bytes": 255372352
+    },
+    "niagara_38m_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Niagara-ASR-GGUF/niagara-38m-batch.en-f32.gguf"
+      ],
+      "size_bytes": 427067840
+    },
+    "omnivoice_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OmniVoice-GGUF/omnivoice-q8_0.gguf"
+      ],
+      "size_bytes": 1350288416
+    },
+    "omnivoice_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OmniVoice-GGUF/omnivoice-bf16.gguf"
+      ],
+      "size_bytes": 1639548640
+    },
+    "omnivoice_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OmniVoice-GGUF/omnivoice-f16.gguf"
+      ],
+      "size_bytes": 1639548768
+    },
+    "voicetut_tts_q8_0": {
+      "repo": "mohammedaly22/VoiceTut-TTS-GGUF",
+      "revision": "main",
+      "files": [
+        "voicetut-tts-q8_0.gguf"
+      ],
+      "size_bytes": 1350264224
+    },
+    "voicetut_tts_f16": {
+      "repo": "mohammedaly22/VoiceTut-TTS-GGUF",
+      "revision": "main",
+      "files": [
+        "voicetut-tts-f16.gguf"
+      ],
+      "size_bytes": 1639524576
+    },
+    "outetts_1_0_1b_q8_0": {
+      "repo": "mirek190/audio.cpp",
+      "revision": "main",
+      "files": [
+        "Text to audio (TTS)/Llama-OuteTTS-1.0-1B_Q8.gguf"
+      ],
+      "size_bytes": 3029895456
+    },
+    "owsm_v4_base_102m_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-base-102m-f32.gguf"
+      ],
+      "size_bytes": 331785024
+    },
+    "owsm_v4_base_102m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-base-102m-q8_0.gguf"
+      ],
+      "size_bytes": 118204672
+    },
+    "owsm_v4_small_370m_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-small-370m-f32.gguf"
+      ],
+      "size_bytes": 1325740192
+    },
+    "owsm_v4_small_370m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-small-370m-q8_0.gguf"
+      ],
+      "size_bytes": 432323584
+    },
+    "owsm_v4_small_370m_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-small-370m-q4_k.gguf"
+      ],
+      "size_bytes": 296337664
+    },
+    "owsm_v4_medium_1b_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-medium-1b-f32.gguf"
+      ],
+      "size_bytes": 3884745440
+    },
+    "owsm_v4_medium_1b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-medium-1b-q8_0.gguf"
+      ],
+      "size_bytes": 1160963936
+    },
+    "owsm_v4_medium_1b_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-GGUF/owsm-v4-medium-1b-q4_k.gguf"
+      ],
+      "size_bytes": 720126816
+    },
+    "owsm_ctc_v4_1b_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-CTC-GGUF/owsm-ctc-v4-1b-f32.gguf"
+      ],
+      "size_bytes": 4046590976
+    },
+    "owsm_ctc_v4_1b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "OWSM-CTC-GGUF/owsm-ctc-v4-1b-q8_0.gguf"
+      ],
+      "size_bytes": 1296685184
+    },
+    "parakeet_tdt_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf"
+      ],
+      "size_bytes": 915733744
+    },
+    "parakeet_tdt_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-f16.gguf"
+      ],
+      "size_bytes": 1255384320
+    },
+    "personaplex_7b_v1_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PersonaPlex-GGUF/personaplex-7b-v1-q4_k.gguf"
+      ],
+      "size_bytes": 7860681248
+    },
+    "personaplex_7b_v1_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PersonaPlex-GGUF/personaplex-7b-v1-q8_0.gguf"
+      ],
+      "size_bytes": 10944018976
+    },
+    "piper_lessac_medium_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Piper-TTS-GGUF/piper-en-us-lessac-medium-orig.gguf"
+      ],
+      "size_bytes": 62661248
+    },
+    "pocket_tts_english_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/english/embeddings/alba.safetensors",
+        "PocketTTS-GGUF/english/pocket-tts-english-q8_0.gguf"
+      ],
+      "size_bytes": 134051128
+    },
+    "pocket_tts_english_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/english/embeddings/alba.safetensors",
+        "PocketTTS-GGUF/english/pocket-tts-english-bf16.gguf"
+      ],
+      "size_bytes": 225290488
+    },
+    "pocket_tts_french_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/french/embeddings/cosette.safetensors",
+        "PocketTTS-GGUF/french/pocket-tts-french-q8_0.gguf"
+      ],
+      "size_bytes": 134356760
+    },
+    "pocket_tts_french_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/french/embeddings/cosette.safetensors",
+        "PocketTTS-GGUF/french/pocket-tts-french-bf16.gguf"
+      ],
+      "size_bytes": 225596120
+    },
+    "pocket_tts_german_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/german/pocket-tts-german-q8_0.gguf"
+      ],
+      "size_bytes": 127857184
+    },
+    "pocket_tts_german_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/german/pocket-tts-german-bf16.gguf"
+      ],
+      "size_bytes": 219096544
+    },
+    "pocket_tts_italian_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/italian/pocket-tts-italian-q8_0.gguf"
+      ],
+      "size_bytes": 127857440
+    },
+    "pocket_tts_italian_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/italian/pocket-tts-italian-bf16.gguf"
+      ],
+      "size_bytes": 219096800
+    },
+    "pocket_tts_portuguese_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/portuguese/pocket-tts-portuguese-q8_0.gguf"
+      ],
+      "size_bytes": 127858368
+    },
+    "pocket_tts_portuguese_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/portuguese/pocket-tts-portuguese-bf16.gguf"
+      ],
+      "size_bytes": 219097728
+    },
+    "pocket_tts_spanish_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/spanish/pocket-tts-spanish-q8_0.gguf"
+      ],
+      "size_bytes": 127858240
+    },
+    "pocket_tts_spanish_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PocketTTS-GGUF/spanish/pocket-tts-spanish-bf16.gguf"
+      ],
+      "size_bytes": 219097600
+    },
+    "pulsevad_2_1k_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PulseVAD-GGUF/pulsevad-2.1k-f32.gguf"
+      ],
+      "size_bytes": 81408
+    },
+    "pulsevad_81k_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "PulseVAD-GGUF/pulsevad-81k-f32.gguf"
+      ],
+      "size_bytes": 394240
+    },
+    "qwen3_asr_1_7b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-q8_0.gguf"
+      ],
+      "size_bytes": 2473010048
+    },
+    "qwen3_asr_1_7b_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-ASR-1.7B-GGUF/qwen3-asr-1.7b-f16.gguf"
+      ],
+      "size_bytes": 4087653248
+    },
+    "qwen3_asr_0_6b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-q8_0.gguf"
+      ],
+      "size_bytes": 1151272416
+    },
+    "qwen3_asr_0_6b_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-ASR-0.6B-GGUF/qwen3-asr-0.6b-f16.gguf"
+      ],
+      "size_bytes": 1880642016
+    },
+    "qwencleo_asr_q8_0": {
+      "repo": "mohammedaly22/QwenCleo-ASR-GGUF",
+      "revision": "main",
+      "files": [
+        "qwencleo-asr-q8_0.gguf"
+      ],
+      "size_bytes": 2477476256
+    },
+    "qwencleo_asr_f16": {
+      "repo": "mohammedaly22/QwenCleo-ASR-GGUF",
+      "revision": "main",
+      "files": [
+        "qwencleo-asr-f16.gguf"
+      ],
+      "size_bytes": 4092119456
+    },
+    "qwen3_forced_aligner_0_6b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf"
+      ],
+      "size_bytes": 1129966496
+    },
+    "qwen3_forced_aligner_0_6b_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-f16.gguf"
+      ],
+      "size_bytes": 1840097696
+    },
+    "qwen3_tts_1_7b_base_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf"
+      ],
+      "size_bytes": 2695175104
+    },
+    "qwen3_tts_1_7b_base_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-bf16.gguf"
+      ],
+      "size_bytes": 4203158464
+    },
+    "qwen3_tts_1_7b_base_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-orig.gguf"
+      ],
+      "size_bytes": 4544273280
+    },
+    "qwen3_tts_1_7b_customvoice_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-q8_0.gguf"
+      ],
+      "size_bytes": 2817044064
+    },
+    "qwen3_tts_1_7b_customvoice_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-CustomVoice-GGUF/qwen3-tts-12hz-1.7b-customvoice-bf16.gguf"
+      ],
+      "size_bytes": 4179144352
+    },
+    "qwen3_tts_1_7b_voicedesign_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf"
+      ],
+      "size_bytes": 2816988960
+    },
+    "qwen3_tts_1_7b_voicedesign_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-bf16.gguf"
+      ],
+      "size_bytes": 4179089248
+    },
+    "qwen3_tts_0_6b_base_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-q8_0.gguf"
+      ],
+      "size_bytes": 1991211136
+    },
+    "qwen3_tts_0_6b_base_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-bf16.gguf"
+      ],
+      "size_bytes": 2516154496
+    },
+    "reuse_f32": {
+      "repo": "audio-cpp/RE-USE-GGUF",
+      "revision": "main",
+      "files": [
+        "reuse-f32.gguf"
+      ],
+      "size_bytes": 39642144
+    },
+    "rvc_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "RVC-GGUF/rvc-f16.gguf"
+      ],
+      "size_bytes": 1260188416
+    },
+    "sam_audio_small_f32": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-small-f32.gguf"
+      ],
+      "size_bytes": 5640890208
+    },
+    "sam_audio_small_bf16": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-small-bf16.gguf"
+      ],
+      "size_bytes": 2824105568
+    },
+    "sam_audio_small_q8_0": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-small-q8_0.gguf"
+      ],
+      "size_bytes": 2379290272
+    },
+    "sam_audio_base_f32": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-base-f32.gguf"
+      ],
+      "size_bytes": 8265738720
+    },
+    "sam_audio_base_bf16": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-base-bf16.gguf"
+      ],
+      "size_bytes": 4136791712
+    },
+    "sam_audio_base_q8_0": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-base-q8_0.gguf"
+      ],
+      "size_bytes": 3095951072
+    },
+    "sam_audio_large_f32": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-large-f32.gguf"
+      ],
+      "size_bytes": 15401675328
+    },
+    "sam_audio_large_bf16": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-large-bf16.gguf"
+      ],
+      "size_bytes": 7705276160
+    },
+    "sam_audio_large_q8_0": {
+      "repo": "audio-cpp/SAM-Audio-GGUF",
+      "revision": "main",
+      "files": [
+        "sam-audio-large-q8_0.gguf"
+      ],
+      "size_bytes": 5029984064
+    },
+    "samsone_99m_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Samsone-GGUF/samsone-99m-bf16.gguf"
+      ],
+      "size_bytes": 201102560
+    },
+    "samsone_99m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Samsone-GGUF/samsone-99m-q8_0.gguf"
+      ],
+      "size_bytes": 127593440
+    },
+    "samsone_134m_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Samsone-GGUF/samsone-134m-bf16.gguf"
+      ],
+      "size_bytes": 271918656
+    },
+    "samsone_134m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Samsone-GGUF/samsone-134m-q8_0.gguf"
+      ],
+      "size_bytes": 165231936
+    },
+    "samsone_356m_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Samsone-GGUF/samsone-356m-bf16.gguf"
+      ],
+      "size_bytes": 716459104
+    },
+    "samsone_356m_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Samsone-GGUF/samsone-356m-q8_0.gguf"
+      ],
+      "size_bytes": 413701984
+    },
+    "sanotts_heart_nano_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/config.json",
+        "gguf/heart-nano-f32.gguf"
+      ],
+      "size_bytes": 1197865
+    },
+    "sanotts_heart_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/heart/config.json",
+        "gguf/heart/heart-f32.gguf"
+      ],
+      "size_bytes": 9110089
+    },
+    "sanotts_amy_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/amy/amy-f32.gguf",
+        "gguf/amy/config.json"
+      ],
+      "size_bytes": 5840484
+    },
+    "sanotts_hfc_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/hfc/config.json",
+        "gguf/hfc/hfc-f32.gguf"
+      ],
+      "size_bytes": 7360930
+    },
+    "sanotts_kristin_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/kristin/config.json",
+        "gguf/kristin/kristin-f32.gguf"
+      ],
+      "size_bytes": 5609996
+    },
+    "sanotts_vi_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/vi/config.json",
+        "gguf/vi/vi-f32.gguf"
+      ],
+      "size_bytes": 6285413
+    },
+    "sanotts_id_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/id/config.json",
+        "gguf/id/id-f32.gguf"
+      ],
+      "size_bytes": 6272061
+    },
+    "sanotts_cs_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/cs/config.json",
+        "gguf/cs/cs-f32.gguf"
+      ],
+      "size_bytes": 6299079
+    },
+    "sanotts_de_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/de/config.json",
+        "gguf/de/de-f32.gguf"
+      ],
+      "size_bytes": 6288110
+    },
+    "sanotts_es_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/es/config.json",
+        "gguf/es/es-f32.gguf"
+      ],
+      "size_bytes": 6278510
+    },
+    "sanotts_fr_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/fr/config.json",
+        "gguf/fr/fr-f32.gguf"
+      ],
+      "size_bytes": 6288136
+    },
+    "sanotts_it_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/it/config.json",
+        "gguf/it/it-f32.gguf"
+      ],
+      "size_bytes": 6288814
+    },
+    "sanotts_pt_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/pt/config.json",
+        "gguf/pt/pt-f32.gguf"
+      ],
+      "size_bytes": 6288229
+    },
+    "sanotts_ro_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/ro/config.json",
+        "gguf/ro/ro-f32.gguf"
+      ],
+      "size_bytes": 6287496
+    },
+    "sanotts_ru_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/ru/config.json",
+        "gguf/ru/ru-f32.gguf"
+      ],
+      "size_bytes": 6293857
+    },
+    "sanotts_tr_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/tr/config.json",
+        "gguf/tr/tr-f32.gguf"
+      ],
+      "size_bytes": 6275976
+    },
+    "sanotts_ne_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/ne/config.json",
+        "gguf/ne/ne-f32.gguf"
+      ],
+      "size_bytes": 5927394
+    },
+    "sanotts_hi_orig": {
+      "repo": "ampixa/sanoTTS",
+      "revision": "main",
+      "files": [
+        "gguf/hi/config.json",
+        "gguf/hi/hi-f32.gguf"
+      ],
+      "size_bytes": 6026880
+    },
+    "seed_vc_mlx_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "SeedVC-MLX-GGUF/seed-vc-mlx-q8_0.gguf"
+      ],
+      "size_bytes": 3120809248
+    },
+    "seed_vc_mlx_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "SeedVC-MLX-GGUF/seed-vc-mlx-f16.gguf"
+      ],
+      "size_bytes": 3629186560
+    },
+    "seed_vc_mlx_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "SeedVC-MLX-GGUF/seed-vc-mlx-orig.gguf"
+      ],
+      "size_bytes": 7003311936
+    },
+    "sensevoice_small_q8": {
+      "repo": "FunAudioLLM/SenseVoiceSmall-GGUF-audiocpp",
+      "revision": "5c3fcfe748a8714216bc135476d5863084fddb72",
+      "files": [
+        "sensevoice-small-q8-audiocpp-v1.gguf"
+      ],
+      "size_bytes": 254211200
+    },
+    "sheetsage2_orig": {
+      "repo": "audio-cpp/SheetSage2-GGUF",
+      "revision": "main",
+      "files": [
+        "sheetsage2-orig.gguf"
+      ],
+      "size_bytes": 2708224256
+    },
+    "sherpa_kws_zipformer_zh_en_3m_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Sherpa-KWS-GGUF/sherpa-kws-zipformer-zh-en-3m-f32.gguf"
+      ],
+      "size_bytes": 12514208
+    },
+    "sidon_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Sidon-GGUF/sidon-v0.1-f32.gguf"
+      ],
+      "size_bytes": 984276544
+    },
+    "smart_turn_v3_2_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Smart-Turn-v3-GGUF/smart-turn-v3.2-f32.gguf"
+      ],
+      "size_bytes": 32014304
+    },
+    "soprano_1_1_80m_q8_0": {
+      "repo": "WalkingCat/Soprano-1.1-80M-GGUF",
+      "revision": "main",
+      "files": [
+        "Soprano-1.1-80M-GGUF/soprano-1.1-80m-q8_0.gguf"
+      ],
+      "size_bytes": 123162336
+    },
+    "soprano_1_1_80m_bf16": {
+      "repo": "WalkingCat/Soprano-1.1-80M-GGUF",
+      "revision": "main",
+      "files": [
+        "Soprano-1.1-80M-GGUF/soprano-1.1-80m-bf16.gguf"
+      ],
+      "size_bytes": 221809792
+    },
+    "sopro_v2_turbo_f16": {
+      "repo": "samuel-vitorino/sopro-v2-turbo",
+      "revision": "main",
+      "files": [
+        "sopro-v2-turbo-f16.gguf"
+      ],
+      "size_bytes": 317653216
+    },
+    "sortformer_diar_4spk_v1_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-q8_0.gguf"
+      ],
+      "size_bytes": 175662720
+    },
+    "sortformer_diar_4spk_v1_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Sortformer-Diar-4spk-v1-GGUF/sortformer-diar-4spk-v1-f16.gguf"
+      ],
+      "size_bytes": 247915232
+    },
+    "stable_audio_3_medium_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-q8_0.gguf"
+      ],
+      "size_bytes": 3582595584
+    },
+    "stable_audio_3_medium_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Stable-Audio-3-Medium-GGUF/stable-audio-3-medium-f16.gguf"
+      ],
+      "size_bytes": 5834360000
+    },
+    "stable_audio_3_small_music_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-q8_0.gguf"
+      ],
+      "size_bytes": 1683570752
+    },
+    "stable_audio_3_small_music_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Stable-Audio-3-Small-Music-GGUF/stable-audio-3-small-music-f16.gguf"
+      ],
+      "size_bytes": 2358467232
+    },
+    "stable_audio_3_small_sfx_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-q8_0.gguf"
+      ],
+      "size_bytes": 1683570688
+    },
+    "stable_audio_3_small_sfx_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Stable-Audio-3-Small-SFX-GGUF/stable-audio-3-small-sfx-f16.gguf"
+      ],
+      "size_bytes": 2358467168
+    },
+    "supertonic_3_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Supertonic-3-GGUF/supertonic-3-q8_0.gguf"
+      ],
+      "size_bytes": 454072836
+    },
+    "supertonic_3_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Supertonic-3-GGUF/supertonic-3-f16.gguf"
+      ],
+      "size_bytes": 312784196
+    },
+    "supertonic_3_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Supertonic-3-GGUF/supertonic-3-orig.gguf"
+      ],
+      "size_bytes": 454072836
+    },
+    "tf_gridnet_wsj0_2mix_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "TF-GridNet-GGUF/tf-gridnet-wsj0-2mix-f32.gguf"
+      ],
+      "size_bytes": 32792096
+    },
+    "tone_color_vc_f32": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Tone-Color-VC-GGUF/tone-color-vc-f32.gguf"
+      ],
+      "size_bytes": 131036736
+    },
+    "tone_color_vc_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Tone-Color-VC-GGUF/tone-color-vc-f16.gguf"
+      ],
+      "size_bytes": 65644736
+    },
+    "universr_audio_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "UniverSR-GGUF/universr-audio-orig.gguf"
+      ],
+      "size_bytes": 228994240
+    },
+    "universr_speech_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "UniverSR-GGUF/universr-speech-orig.gguf"
+      ],
+      "size_bytes": 228994240
+    },
+    "vevo2_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Vevo2-GGUF/vevo2-q8_0.gguf"
+      ],
+      "size_bytes": 3242124800
+    },
+    "vevo2_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Vevo2-GGUF/vevo2-f16.gguf"
+      ],
+      "size_bytes": 5021112128
+    },
+    "vevo2_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Vevo2-GGUF/vevo2-orig.gguf"
+      ],
+      "size_bytes": 7449615488
+    },
+    "vibeasr_bitnet_i2_s": {
+      "repo": "microsoft/VibeVoice-ASR-BitNet",
+      "revision": "main",
+      "files": [
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vibeasr-lm-i2_s-embed-q6_k.gguf",
+        "vibeasr-vae-encoder-i8_s.gguf"
+      ],
+      "size_bytes": 1702986968
+    },
+    "vibevoice_1_5b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VibeVoice-1.5B-GGUF/vibevoice-1.5b-q8_0.gguf"
+      ],
+      "size_bytes": 3224701538
+    },
+    "vibevoice_1_5b_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VibeVoice-1.5B-GGUF/vibevoice-1.5b-bf16.gguf"
+      ],
+      "size_bytes": 5420021858
+    },
+    "vibevoice_7b_q8_0": {
+      "repo": "audio-cpp/VibeVoice-7B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-7b-q8_0.gguf"
+      ],
+      "size_bytes": 10581659618
+    },
+    "vibevoice_asr_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VibeVoice-ASR-GGUF/vibevoice-asr-q8_0.gguf"
+      ],
+      "size_bytes": 9858644224
+    },
+    "vibevoice_asr_f16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VibeVoice-ASR-GGUF/vibevoice-asr-f16.gguf"
+      ],
+      "size_bytes": 17361090304
+    },
+    "vibevoice_asr_streaming_7b_q8_0": {
+      "repo": "audio-cpp/VibeVoice-ASR-Streaming-7B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-asr-streaming-7b-q8_0.gguf"
+      ],
+      "size_bytes": 9858232896
+    },
+    "vibevoice_asr_streaming_7b_bf16": {
+      "repo": "audio-cpp/VibeVoice-ASR-Streaming-7B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-asr-streaming-7b-bf16.gguf"
+      ],
+      "size_bytes": 17360678976
+    },
+    "vibevoice_asr_streaming_7b_q4_k": {
+      "repo": "audio-cpp/VibeVoice-ASR-Streaming-7B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-asr-streaming-7b-q4_k.gguf"
+      ],
+      "size_bytes": 5859083328
+    },
+    "vibevoice_asr_streaming_1_5b_q8_0": {
+      "repo": "christopherthompson81/VibeVoice-ASR-Streaming-1.5B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-asr-streaming-1.5b-q8_0.gguf"
+      ],
+      "size_bytes": 3343199488
+    },
+    "vibevoice_asr_streaming_1_5b_bf16": {
+      "repo": "christopherthompson81/VibeVoice-ASR-Streaming-1.5B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-asr-streaming-1.5b-bf16.gguf"
+      ],
+      "size_bytes": 5644319488
+    },
+    "vibevoice_asr_streaming_1_5b_q4_k": {
+      "repo": "christopherthompson81/VibeVoice-ASR-Streaming-1.5B-GGUF",
+      "revision": "main",
+      "files": [
+        "vibevoice-asr-streaming-1.5b-q4_k.gguf"
+      ],
+      "size_bytes": 2117525248
+    },
+    "vieneu_v3_turbo_q8_0": {
+      "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
+      "revision": "main",
+      "files": [
+        "gguf/vieneu-v3-turbo-q8_0.gguf",
+        "gguf/voices/manifest.json",
+        "gguf/voices/minh_quan_pro/ref_codes.txt",
+        "gguf/voices/minh_quan_pro/speaker.emb.txt"
+      ],
+      "size_bytes": 187928073
+    },
+    "vieneu_v3_turbo_bf16": {
+      "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
+      "revision": "main",
+      "files": [
+        "gguf/vieneu-v3-turbo-bf16.gguf",
+        "gguf/voices/manifest.json",
+        "gguf/voices/minh_quan_pro/ref_codes.txt",
+        "gguf/voices/minh_quan_pro/speaker.emb.txt"
+      ],
+      "size_bytes": 292035113
+    },
+    "vietneu_tts_v3_turbo_q8_0": {
+      "repo": "phuocnguyen90/VieNeu-TTS-v3-Turbo-GGUF",
+      "revision": "main",
+      "files": [
+        "model.gguf"
+      ],
+      "size_bytes": 170482368
+    },
+    "voxcpm1_0_5b_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VoxCPM1-GGUF/voxcpm-0.5b-q8_0-audiovae-f16.gguf"
+      ],
+      "size_bytes": 847888032
+    },
+    "voxcpm2_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VoxCPM2-GGUF/voxcpm2-q8_0.gguf"
+      ],
+      "size_bytes": 2955000480
+    },
+    "voxcpm2_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VoxCPM2-GGUF/voxcpm2-bf16.gguf"
+      ],
+      "size_bytes": 4772288288
+    },
+    "voxcpm2_orig": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "VoxCPM2-GGUF/voxcpm2-orig.gguf"
+      ],
+      "size_bytes": 4960716192
+    },
+    "voxtral_realtime_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-q8_0.gguf"
+      ],
+      "size_bytes": 5104567264
+    },
+    "voxtral_realtime_q4_k": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-q4_k.gguf"
+      ],
+      "size_bytes": 3097662432
+    },
+    "voxtral_realtime_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Voxtral-Mini-4B-Realtime-2602-GGUF/voxtral-mini-4b-realtime-2602-bf16.gguf"
+      ],
+      "size_bytes": 8874402784
+    },
+    "voxtral_4b_tts_2603_bf16": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Voxtral-4B-TTS-2603-GGUF/voxtral-4b-tts-2603-bf16.gguf"
+      ],
+      "size_bytes": 8030847808
+    },
+    "voxtral_4b_tts_2603_q8_0": {
+      "repo": "audio-cpp/audio.cpp-gguf",
+      "revision": "main",
+      "files": [
+        "Voxtral-4B-TTS-2603-GGUF/voxtral-4b-tts-2603-q8_0.gguf"
+      ],
+      "size_bytes": 4722918208
+    },
+    "yue2_main_q8_0": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "sidecars/yue2-generation-config.json",
+        "sidecars/yue2-model-config.json",
+        "sidecars/yue2-qwen.tiktoken",
+        "sidecars/yue2-vae-config.json",
+        "yue2-3b-q8_0.gguf"
+      ],
+      "size_bytes": 4266759637
+    },
+    "yue2_main_bf16": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "sidecars/yue2-generation-config.json",
+        "sidecars/yue2-model-config.json",
+        "sidecars/yue2-qwen.tiktoken",
+        "sidecars/yue2-vae-config.json",
+        "yue2-3b-bf16.gguf"
+      ],
+      "size_bytes": 7264048597
+    },
+    "yue2_main_q4_0": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "sidecars/yue2-generation-config.json",
+        "sidecars/yue2-model-config.json",
+        "sidecars/yue2-qwen.tiktoken",
+        "sidecars/yue2-vae-config.json",
+        "yue2-3b-q4_0.gguf"
+      ],
+      "size_bytes": 2668205525
+    },
+    "yue2_vae_f16": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "sidecars/yue2-generation-config.json",
+        "sidecars/yue2-model-config.json",
+        "sidecars/yue2-qwen.tiktoken",
+        "sidecars/yue2-vae-config.json",
+        "yue2-vae-f16.gguf"
+      ],
+      "size_bytes": 267782677
+    },
+    "yue2_vae_f32": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "sidecars/yue2-generation-config.json",
+        "sidecars/yue2-model-config.json",
+        "sidecars/yue2-qwen.tiktoken",
+        "sidecars/yue2-vae-config.json",
+        "yue2-vae-f32.gguf"
+      ],
+      "size_bytes": 533101781
+    },
+    "zipvoice_distill_gguf": {
+      "repo": "davidxifeng/zipvoice-gguf",
+      "revision": "main",
+      "files": [
+        "zipvoice-distill-orig.gguf"
+      ],
+      "size_bytes": 552696704
+    },
+    "zipvoice_distill_q8_0": {
+      "repo": "davidxifeng/zipvoice-gguf",
+      "revision": "main",
+      "files": [
+        "zipvoice-distill-q8_0.gguf"
+      ],
+      "size_bytes": 158356128
+    }
+  }
+}

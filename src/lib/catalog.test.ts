@@ -1,0 +1,45 @@
+import { describe, expect, it } from "vitest";
+import { categoryLabel, families, packageById, supportsAudioTool, supportsMusic, supportsSpeech, taskLabel } from "./catalog";
+import { parsePrompt, renderPrompt } from "./voicesParse";
+
+describe("catalog", () => {
+  it("includes kokoro q8 package", () => {
+    const hit = packageById("kokoro_82m_q8_0");
+    expect(hit).toBeTruthy();
+    expect(hit?.family.family).toBe("kokoro_tts");
+    expect(supportsSpeech(hit!.family, "tts")).toBe(true);
+  });
+
+  it("maps every catalog category and task to a Chinese label", () => {
+    for (const f of families) {
+      if (f.category) expect(categoryLabel(f.category)).not.toBe(f.category);
+      for (const t of f.tasks) expect(taskLabel(t)).not.toBe(t);
+    }
+  });
+
+  it("does not treat every s2s family as voice conversion", () => {
+    const fake = {
+      ...packageById("kokoro_82m_q8_0")!.family,
+      tasks: ["s2s"],
+    };
+    expect(supportsAudioTool(fake, "vc")).toBe(false);
+  });
+
+  it("does not mistake ASR instructions for a voice design capability", () => {
+    expect(supportsSpeech(families.find(f => f.family === "audio_flamingo")!, "design")).toBe(false);
+    expect(supportsSpeech(families.find(f => f.family === "moss_voicegen")!, "design")).toBe(true);
+  });
+
+  it("does not expose sound-effect-only models in music creation", () => {
+    expect(supportsMusic(families.find(f => f.family === "liveavatar")!)).toBe(false);
+  });
+});
+
+describe("prompt_text", () => {
+  it("roundtrips id|text lines", () => {
+    const raw = "demo_01_man|hello\ndemo_02_woman|你好\n";
+    const map = parsePrompt(raw);
+    expect(map.get("demo_01_man")).toBe("hello");
+    expect(parsePrompt(renderPrompt(map)).get("demo_02_woman")).toBe("你好");
+  });
+});

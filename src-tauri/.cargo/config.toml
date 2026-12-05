@@ -1,0 +1,13 @@
+# crates.io 直连在本机网络下经常 SSL 握手失败，本项目使用 rsproxy 镜像
+[source.crates-io]
+replace-with = 'rsproxy-sparse'
+
+[source.rsproxy-sparse]
+registry = "sparse+https://rsproxy.cn/index/"
+
+[http]
+# 本机网络访问不到证书吊销服务器，schannel 吊销检查会直接失败
+check-revoke = false
+
+[net]
+git-fetch-with-cli = true

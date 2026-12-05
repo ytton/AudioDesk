@@ -1,0 +1,1675 @@
+/**
+ * AI 工具层：把软件能力（任务队列、角色音色卡、声音设计、状态查询）封装成 OpenAI tools / MCP tools
+ * 两套格式共用的描述与执行器。内置 AI 助手与对外 MCP 服务都走同一个执行入口，
+ * 保证外部 agent 提交的任务与界面手动提交的任务进同一个队列、同一份历史。
+ */
+import { ensureMonoWav } from "./audioPrep";
+import { families, packageById, recommendedPackage } from "./catalog";
+import { collectInstalledIds } from "./engineApi";
+import { executeAudio, executeMusic, executeScoreTranscription, executeSpeech } from "./jobs";
+import { modelsForOperation } from "./modelDefaults";
+import { SHEETSAGE2_PACKAGE_ID } from "./musicCover";
+import { AppError, native } from "./native";
+import { notifyIfHidden, queue } from "./queue";
+import { createPending } from "./results";
+import type { ModelFamily, ModelOperation, ModelPackage, Settings, VoiceEntry } from "./types";
+import {
+  formatTakeLabel,
+  normalizeVoiceLanguage,
+  PRIMARY_TONE,
+  resolveVoiceTake,
+  voiceLanguageLabel,
+  voiceLanguages,
+} from "./voiceCard";
+import {
+  compareYue2Abc,
+  compileYue2Events,
+  inspectYue2Abc,
+  instrumentalizeYue2Abc,
+  parseYue2Abc,
+  stripYue2Chords,
+  YUE2_ABC_DURATIONS,
+  YUE2_CHORD_QUALITIES,
+  type Yue2EventScoreInput,
+  type Yue2VoiceName,
+} from "./yue2Abc";
+
+export const VOICES_CHANGED_EVENT = "audiodesk-voices-changed";
+
+function notifyVoicesChanged() {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(VOICES_CHANGED_EVENT));
+  }
+}
+
+export interface ToolOutcome {
+  ok: boolean;
+  value?: unknown;
+  error?: string;
+}
+
+type JsonSchemaProp = {
+  type: string;
+  description?: string;
+  enum?: string[];
+  items?: JsonSchemaProp;
+  properties?: Record<string, JsonSchemaProp>;
+  required?: string[];
+};
+
+export interface AiToolDef {
+  name: string;
+  description: string;
+  inputSchema: { type: "object"; properties: Record<string, JsonSchemaProp>; required: string[] };
+}
+
+function str(v: unknown): string {
+  return typeof v === "string" ? v.trim() : "";
+}
+
+function num(v: unknown): number | undefined {
+  return typeof v === "number" && Number.isFinite(v) ? v : undefined;
+}
+
+function strArray(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  return v.map((item) => str(item)).filter(Boolean);
+}
+
+type MusicLengthPreset = "short" | "about_one_minute" | "standard" | "long";
+
+const MUSIC_LENGTH_PRESETS: Record<MusicLengthPreset, { label: string; seconds: number; lines: [number, number] }> = {
+  short: { label: "短曲", seconds: 40, lines: [8, 10] },
+  about_one_minute: { label: "一分钟左右", seconds: 70, lines: [12, 16] },
+  standard: { label: "标准长度", seconds: 100, lines: [17, 21] },
+  long: { label: "长曲", seconds: 135, lines: [22, 28] },
+};
+
+function musicLengthAdvice(durationSec?: number, preset?: string) {
+  const selected = preset && preset in MUSIC_LENGTH_PRESETS
+    ? MUSIC_LENGTH_PRESETS[preset as MusicLengthPreset]
+    : durationSec != null && durationSec <= 50
+      ? MUSIC_LENGTH_PRESETS.short
+      : durationSec != null && durationSec <= 80
+        ? MUSIC_LENGTH_PRESETS.about_one_minute
+        : durationSec != null && durationSec <= 115
+          ? MUSIC_LENGTH_PRESETS.standard
+          : durationSec != null
+            ? MUSIC_LENGTH_PRESETS.long
+            : MUSIC_LENGTH_PRESETS.standard;
+  return {
+    preset: (Object.entries(MUSIC_LENGTH_PRESETS).find(([, value]) => value === selected)?.[0] ?? "standard") as MusicLengthPreset,
+    label: selected.label,
+    targetSeconds: durationSec ?? selected.seconds,
+    suggestedLyricLines: { min: selected.lines[0], max: selected.lines[1] },
+  };
+}
+
+function effectiveLyricLines(lyrics: string) {
+  return lyrics
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line && !/^\[[^\]]+\]$/.test(line)).length;
+}
+
+function yue2Guide(args: Record<string, unknown>) {
+  const duration = num(args.targetDurationSec);
+  const preset = str(args.lengthPreset);
+  const length = musicLengthAdvice(duration, preset);
+  const language = str(args.language) || "Mandarin";
+  const goal = str(args.styleGoal) || "cute kawaii pop";
+  const instrumental = args.instrumental === true;
+  return {
+    model: "yue2",
+    supportsExactDurationSeconds: false,
+    recommendedWorkflow: [
+      "1. 先用 list_models(operation=\"music\") 确认 yue2 主模型与 VAE 已安装（做音频翻唱/转谱时同时需要 sheetsage2_orig）。",
+      "2. 按 styleFormula 写清语言、流派、情绪、主唱、主要乐器、BPM/速度、调性和制作风格，避免冲突标签。",
+      instrumental
+        ? "3. 纯音乐默认启用两阶段移轨（instrumental=true, instrumentalTransfer=true）：YuE2 先规划原始 ABC，再自动把 Vocal 音符事件全部迁入 Ins（保留和弦与不重叠间奏）并空歌词渲染，显著抑制假人声哼唱。"
+        : "3. 歌曲创作按段落模板写词，并用有效歌词行数近似控制时长；若要精修和声/曲式，可先传 stopAfter=\"abc\" 生成原始乐谱，再用 edit_music_score 校验/修改后再传入 abc 渲染音频。",
+      "4. 跨风格翻唱/改编：传 sourceAudio + keepHarmony=false（或先用 transcribe_music_score 提取并去和弦，再传 abc + cot=\"melody\"），让模型保留主旋律并自由重编和声与伴奏。",
+      "5. 调用 submit_music(model=\"yue2\", ...) 后，用 get_task 轮询到 completed 或 failed。",
+    ],
+    cotModes: {
+      full: "规划或消费「旋律 + 和弦」ABC（适合原创、重配和声/爵士改编、局部改谱精修）。",
+      melody: "仅消费无和弦纯旋律 ABC 让模型自由重编伴奏（适合跨风格翻唱；注意 cot=melody 不会自动删和弦，须先用 edit_music_score(action=\"strip_chords\") 或设 keepHarmony=false）。",
+      off: "跳过符号规划直接生成音频（无法导出或编辑 ABC 乐谱）。",
+    },
+    styleFormula: "语言, 主流派, 情绪, 主唱类型, 主要乐器, BPM/速度, 调性, 制作风格",
+    styleExample: instrumental
+      ? `Instrumental, ${goal}, warm acoustic piano, cello, subtle brushed percussion, lyrical memorable melody, 88 BPM, major key, polished studio mix, no vocals`
+      : `${language}, ${goal}, sweet youthful female vocal, playful chiptune synths, glockenspiel, ukulele, bouncy bass, bright handclaps, 128 BPM, major key, polished production`,
+    lyricsRules: [
+      "使用 [Intro]、[Verse]、[Pre-Chorus]、[Chorus]、[Bridge]、[Outro] 等英文段落标签。",
+      "每行只写一句，避免一行过长；副歌使用短句、重复和明确押韵；不要把编曲实现说明写进歌词。",
+      "翻唱换词/跨语种填词时，对照 Vocal 旋律网格匹配重音、短音符辅音密度、长音开口元音与换气休止点，而非机械直译。",
+      "段落标签不计入有效歌词行数。",
+    ],
+    abcDialectRules: {
+      voices: "严格两声部单旋律：V: Vocal（主唱旋律 + 承载全部引号和弦标注，休止时写 \"Am7\"z16）与 V: Ins（器乐主题/间奏/Solo，不能写成钢琴多音和弦谱）。",
+      header: "必须保留标准头：X:1、空白 T:、M:4/4、L:1/32（2 的幂）、Q:1/4=<整数BPM>、原生 Vocal/Ins 声部声明行、K:<大/小调>。",
+      supportedChords: [...YUE2_CHORD_QUALITIES],
+      chordNotes: "支持斜杠低音（如 F#m7/C#、Dbaug）。严禁写入 Cmaj9/C13/A7alt/C:maj 等非原生符号；延伸和弦色度请写在 style 提示词中，谱面使用兼容和弦内核。",
+      supportedDurationUnits: [...YUE2_ABC_DURATIONS],
+      tieAndAccidentalRules: "非原生时值必须拆连音（如 10 拍单位写 C8-C2）；长音中途换和弦必须用连音断开（\"C\"E16-\"Am7\"E16）；同小节内变音记号按音名跨八度生效；禁用三连音、倚音、叠音、反复记号和 w: 歌词行。",
+      reharmonizationTips: "重配和声重点检查长音、强拍音与终止式处的旋律-和弦碰撞，保持低音线与导音进行顺畅；改谱后务必调用 edit_music_score(action=\"compare\") 校验旋律不变量。",
+    },
+    durationControl: {
+      requestedSeconds: duration ?? null,
+      lengthPreset: length.preset,
+      label: length.label,
+      suggestedEffectiveLyricLines: length.suggestedLyricLines,
+      note: "YuE2 不支持精确 durationSec；该范围来自 AudioDesk 本机实测经验，只用于近似控制。",
+      measuredExamples: [
+        { effectiveLyricLines: 14, actualSeconds: 61.8 },
+        { effectiveLyricLines: 26, actualSeconds: 136.3 },
+      ],
+    },
+    controllability: [
+      "固定非负整数 seed 可提高 A/B 对比复现性；高音质渲染可将 steps 从默认 8 提升至 24–32（midpoint ODE）。",
+      "一次只确定一个主流派、一个主唱类型和一个主要速度；改谱时 ABC 的 Q: 速度应与 style 中的 BPM 一致。",
+      "语义 guidanceScale 默认为 full/melody=1.0、off=1.01，可按需尝试 1.2。",
+      "durationSec 对 YuE2 仅作为意图记录，不会直接限制最终音频秒数。",
+    ],
+  };
+}
+
+function serializeVoice(v: VoiceEntry) {
+  const takes = (v.takes ?? []).map((t) => {
+    const language = normalizeVoiceLanguage(t.language);
+    return {
+      language,
+      languageLabel: voiceLanguageLabel(language),
+      tone: t.tone,
+      promptText: t.promptText,
+      primary: t.primary,
+      durationSec: t.durationSec,
+    };
+  });
+  return {
+    id: v.id,
+    name: v.displayName,
+    durationSec: v.durationSec,
+    tags: v.tags,
+    promptText: v.promptText,
+    languages: voiceLanguages(v.takes ?? []).filter(Boolean),
+    takes,
+  };
+}
+
+/** 把非 WAV 本地音频转码为 PCM16 单声道 WAV，避免直接复制 MP3/M4A 字节损坏音色库。 */
+async function prepareWavSource(filePath: string, workDir?: string): Promise<{ wavPath: string; cleanupDir?: string }> {
+  if (/\.wav$/i.test(filePath)) return { wavPath: filePath };
+  const dir = workDir ?? (await createPending(`mcp-voice-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`));
+  const wavPath = await ensureMonoWav(filePath, dir, null);
+  return { wavPath, cleanupDir: workDir ? undefined : dir };
+}
+
+export function aiToolDescriptors(): AiToolDef[] {
+  return [
+    {
+      name: "app_status",
+      description: "查询 AudioDesk 当前状态：引擎服务是否就绪、版本、已加载模型数。提交任务前建议先检查。",
+      inputSchema: { type: "object", properties: {}, required: [] },
+    },
+    {
+      name: "list_models",
+      description: "列出各任务类型（tts/clone/design/music/asr/enhance/separate/vc）可用的模型包及安装状态。",
+      inputSchema: {
+        type: "object",
+        properties: { operation: { type: "string", description: "可选，只看某一类任务（tts/clone/design/music/asr/enhance/separate/vc）；缺省列出全部" } },
+        required: [],
+      },
+    },
+    {
+      name: "list_voices",
+      description: "列出角色音色库中的全部音色卡（含 id、名称、标签、多语种列表及每段语气的转录词与时长，用于声音克隆与声音转换）。",
+      inputSchema: { type: "object", properties: {}, required: [] },
+    },
+    {
+      name: "add_voice",
+      description: "添加角色音色到音色库：支持导入单个本地音频（WAV/MP3/FLAC/M4A 等，非 WAV 自动转码）或 .adv 音色包；支持指定语种与语气。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "本地音频文件或 .adv 音色包的绝对路径" },
+          id: { type: "string", description: "可选，自定义音色 id（英文/数字/下划线/连字符）；缺省按名称或文件名生成" },
+          displayName: { type: "string", description: "可选，角色显示名（如：陈千语）" },
+          promptText: { type: "string", description: "可选，这段录音实际说出的文字（强烈建议填写，F5-TTS/Qwen3 等模型克隆必填）" },
+          language: { type: "string", description: "可选，该段录音的语种（如 zh/ja/en/ko/yue 或 中文/日语/英语）" },
+          tone: { type: "string", description: "可选，该段录音的语气名（默认「平静」，如 温柔/生气/低语）" },
+          tags: { type: "array", description: "可选，角色标签列表，如 [\"女声\", \"旁白\"]", items: { type: "string" } },
+          overwrite: { type: "boolean", description: "可选，同名音色已存在时是否覆盖，默认 false" },
+        },
+        required: ["filePath"],
+      },
+    },
+    {
+      name: "save_voice_card",
+      description: "制作或补充「角色声音卡」：一次提交多国语种 × 多段语气录音（如同一角色的中文平静、日语平静、英语温柔），新建角色卡或追加到已有 voiceId。非 WAV 音频会自动转码。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          voiceId: { type: "string", description: "可选，填已有音色 id 时把 takes 追加/覆盖到该角色卡；留空则新建一张角色卡" },
+          displayName: { type: "string", description: "新建角色卡时必填，角色显示名（如：陈千语）" },
+          tags: { type: "array", description: "可选，新建角色卡时的标签列表", items: { type: "string" } },
+          takes: {
+            type: "array",
+            description: "至少 1 段录音；同一角色允许不同语种拥有同名语气（如 zh/平静 与 ja/平静）",
+            items: {
+              type: "object",
+              properties: {
+                filePath: { type: "string", description: "该段录音的本地音频绝对路径（支持 WAV/MP3/FLAC/M4A）" },
+                language: { type: "string", description: "可选，语种（如 zh/ja/en/ko/yue 或 中文/日语/英语）" },
+                tone: { type: "string", description: "可选，语气名（默认「平静」，如 温柔/生气/低语）" },
+                promptText: { type: "string", description: "这段录音实际说出的文字（逐字对应）" },
+              },
+              required: ["filePath", "promptText"],
+            },
+          },
+          primaryLanguage: { type: "string", description: "可选，新建时指定设为代表段的语种" },
+          primaryTone: { type: "string", description: "可选，新建时指定设为代表段的语气名" },
+        },
+        required: ["takes"],
+      },
+    },
+    {
+      name: "update_voice",
+      description: "更新角色音色卡的名称、标签、主转录词，或原地编辑/提升代表段/删除其中某一段语种+语气。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          voiceId: { type: "string", description: "目标音色 id（来自 list_voices）" },
+          displayName: { type: "string", description: "可选，新的角色显示名" },
+          tags: { type: "array", description: "可选，新的标签列表", items: { type: "string" } },
+          promptText: { type: "string", description: "可选，更新代表段的参考文本" },
+          updateTake: {
+            type: "object",
+            description: "可选，原地修改某一段录音的语种、语气名或逐字转录词（保留原音频不重传）",
+            properties: {
+              language: { type: "string", description: "可选，原语种（如 zh/ja/en，缺省按未标注或唯一匹配）" },
+              tone: { type: "string", description: "原语气名（必填）" },
+              newLanguage: { type: "string", description: "可选，修改后的语种（省略则保持不变）" },
+              newTone: { type: "string", description: "可选，修改后的语气名（省略则保持不变）" },
+              promptText: { type: "string", description: "可选，修改后的逐字转录词（省略则保持不变）" },
+            },
+            required: ["tone"],
+          },
+          promoteTake: {
+            type: "object",
+            description: "可选，将指定语种+语气设为代表段",
+            properties: {
+              language: { type: "string", description: "可选，语种" },
+              tone: { type: "string", description: "语气名" },
+            },
+            required: ["tone"],
+          },
+          removeTake: {
+            type: "object",
+            description: "可选，删除指定语种+语气（不能删除代表段）",
+            properties: {
+              language: { type: "string", description: "可选，语种" },
+              tone: { type: "string", description: "语气名" },
+            },
+            required: ["tone"],
+          },
+        },
+        required: ["voiceId"],
+      },
+    },
+    {
+      name: "export_voice_card",
+      description: "将角色音色卡打包导出为便携 .adv 单文件（内含全部语种与语气音频、转录词和标签，可直接发给他人通过 add_voice 导入）。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          voiceId: { type: "string", description: "要导出的角色音色 id（来自 list_voices）" },
+          outputPath: { type: "string", description: "可选，导出目标 .adv 绝对路径；缺省自动导出到结果目录下的 voices/<角色名>.adv" },
+        },
+        required: ["voiceId"],
+      },
+    },
+    {
+      name: "delete_voice",
+      description: "从音色库删除指定角色音色及其所有语种/语气录音。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          voiceId: { type: "string", description: "要删除的音色 id（来自 list_voices）" },
+        },
+        required: ["voiceId"],
+      },
+    },
+    {
+      name: "submit_tts",
+      description: "文字转语音：用内置音色把一段文字提交为配音任务，异步执行，返回任务 id，用 get_task 查询进度与结果路径。支持双花括号句内多语气混排（如 {{慵懒}} 嗨，大家好 {{惊讶}} 啊！{{停顿 0.4s}} {{默认}} 晚安），不与 [laugh]/(sigh) 等模型原生标签冲突。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "要合成的文本；可用 {{语气}} / {{默认}} / {{停顿 0.4s}} 在单条台词内切换情绪与停顿" },
+          voice: { type: "string", description: "可选，内置音色名；缺省用模型默认音色" },
+          model: { type: "string", description: "可选，指定 TTS 模型家族或模型包 id（先用 list_models 查询）" },
+          language: { type: "string", description: "可选，合成语言（如 zh / ja / en-us / ko）" },
+          speed: { type: "number", description: "可选，语速倍率（如 1.0）" },
+          seed: { type: "number", description: "可选，非负整数随机种子" },
+          instruct: { type: "string", description: "可选，语气/风格描述指令（由支持该参数的模型使用）" },
+          emotion: { type: "string", description: "可选，情绪枚举值（若模型支持）" },
+          emotionText: { type: "string", description: "可选，情绪描述文本（如 IndexTTS2）" },
+          emotionAlpha: { type: "number", description: "可选，情绪强度系数" },
+          useEmotionText: { type: "boolean", description: "可选，是否由情绪描述自动推断情绪" },
+        },
+        required: ["text"],
+      },
+    },
+    {
+      name: "submit_clone",
+      description: "声音克隆：支持用角色音色库（voiceId + 可选 voiceLanguage/tone 切换多国配音与语气）或直接用本地音频（referenceAudio）朗读文字。支持双花括号句内多语气混排（如 {{慵懒}} 嗨，大家好 {{惊讶}} 啊！管理员！{{害羞}} 你好呀），且会自动优先匹配角色卡同名真实语气录音；异步执行，用 get_task 查询结果。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "要合成的文本；可用 {{语气}} / {{默认}} / {{停顿 0.4s}} 在句内切换多段情绪，与 [laugh]/(sigh) 等原生标签不冲突" },
+          voiceId: { type: "string", description: "音色库角色 id（来自 list_voices）；与 referenceAudio 二选一" },
+          voiceLanguage: { type: "string", description: "可选，使用角色卡中哪一国语种的配音录音（如 zh/ja/en/ko）；缺省自动匹配 language 或用代表段" },
+          tone: { type: "string", description: "可选，使用角色卡中的哪段语气录音（如 平静/温柔/生气）；缺省用主语气" },
+          referenceAudio: { type: "string", description: "可选，本地参考音频绝对路径（一次性临时克隆，无需先入库；支持 WAV/MP3/FLAC/M4A）；与 voiceId 二选一" },
+          referenceText: { type: "string", description: "可选，参考音频对应的逐字文本（传 referenceAudio 时或覆盖音色库文本时使用）" },
+          model: { type: "string", description: "可选，指定声音克隆模型家族或模型包 id（如 index_tts2 / fish_audio / qwen3_tts / f5_tts / cosyvoice3）" },
+          language: { type: "string", description: "可选，合成目标语言（如 zh / ja / en-us / ko）" },
+          speed: { type: "number", description: "可选，语速倍率" },
+          seed: { type: "number", description: "可选，非负整数随机种子" },
+          instruct: { type: "string", description: "可选，语气描述指令（若模型支持）" },
+          emotion: { type: "string", description: "可选，情绪枚举值（若模型支持）" },
+          emotionText: { type: "string", description: "可选，情绪描述文本（如 IndexTTS2）" },
+          emotionAlpha: { type: "number", description: "可选，情绪强度系数" },
+          useEmotionText: { type: "boolean", description: "可选，是否由情绪描述自动推断情绪" },
+        },
+        required: ["text"],
+      },
+    },
+    {
+      name: "submit_voice_design",
+      description: "声音设计（制作全新声音）：用自然语言描述（voiceDescription）凭空捏出新声音并朗读试听文本。支持传 saveAsVoice 在生成完成后自动存入角色音色库（可新建角色卡或追加为已有角色的新语种/语气）。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          text: { type: "string", description: "用于生成声音样本的台词文本" },
+          voiceDescription: { type: "string", description: "自然语言声音描述，如：清澈温暖的年轻女性声音，带一点俏皮笑意，吐字清晰" },
+          model: { type: "string", description: "可选，指定声音设计模型家族或包 id（如 qwen3_tts / moss_voicegen / breeze_tts；先用 list_models(operation=\"design\") 查询）" },
+          language: { type: "string", description: "可选，语言（如 zh / ja / en-us / ko）" },
+          speed: { type: "number", description: "可选，语速倍率" },
+          seed: { type: "number", description: "可选，非负整数随机种子" },
+          saveAsVoice: {
+            type: "object",
+            description: "可选，生成成功后自动保存到角色音色库；传 voiceId 追加到已有角色，不传则按 displayName 新建角色卡",
+            properties: {
+              voiceId: { type: "string", description: "可选，已有角色音色 id（追加为该角色的新语种/语气）" },
+              displayName: { type: "string", description: "新建角色卡时必填的角色名称" },
+              language: { type: "string", description: "可选，保存时的语种标识（如 zh/ja/en）" },
+              tone: { type: "string", description: "可选，保存时的语气名（默认「平静」）" },
+              tags: { type: "array", description: "可选，新建角色卡时的标签列表", items: { type: "string" } },
+            },
+            required: [],
+          },
+        },
+        required: ["text", "voiceDescription"],
+      },
+    },
+    {
+      name: "get_music_generation_guide",
+      description: "获取模型相关的音乐创作指南。使用 YuE2 前应先调用，返回风格写法、歌词结构、cot 模式、纯音乐 Vocal→Ins 移轨流程、原生 ABC 方言规范、和声改编与可唱性换词建议。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", description: "模型家族；当前重点支持 yue2", enum: ["yue2"] },
+          targetDurationSec: { type: "number", description: "希望的大致时长，仅用于生成结构建议" },
+          lengthPreset: { type: "string", description: "长度档位", enum: ["short", "about_one_minute", "standard", "long"] },
+          styleGoal: { type: "string", description: "目标风格，例如 cute kawaii pop" },
+          language: { type: "string", description: "演唱语言，例如 Mandarin / English / Japanese" },
+          instrumental: { type: "boolean", description: "是否为纯音乐" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "submit_music",
+      description: "提交音乐生成、纯音乐移轨、乐谱规划（stopAfter=\"abc\"）、改谱重渲染（abc）或音频翻唱/器乐翻奏（sourceAudio）任务。使用 YuE2 时建议先调 get_music_generation_guide；任务异步执行，返回 taskId 后用 get_task 查询。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", description: "可选，模型家族或模型包 ID；使用 YuE2 时传 yue2 或 yue2_main_q8_0" },
+          title: { type: "string", description: "可选，作品标题" },
+          prompt: { type: "string", description: "音乐风格描述。YuE2 推荐按：语言、流派、情绪、主唱、主要乐器、BPM、调性、制作风格" },
+          lyrics: { type: "string", description: "可选，结构化歌词；推荐使用 [Intro]/[Verse]/[Chorus]/[Bridge]/[Outro]" },
+          instrumental: { type: "boolean", description: "可选，设为 true 时忽略歌词并生成纯音乐；YuE2 下默认自动开启两阶段 Vocal→Ins 移轨抑制假人声" },
+          instrumentalTransfer: { type: "boolean", description: "可选，YuE2 纯音乐是否执行两阶段「先规划 ABC → Vocal 音符移至 Ins → 再渲染」（默认 instrumental=true 且未传 abc 时自动开启）" },
+          cot: { type: "string", description: "可选，YuE2 符号规划模式：full（旋律+和弦）、melody（仅无和弦旋律，自由重编伴奏）、off（跳过规划直出音频）", enum: ["full", "melody", "off"] },
+          stopAfter: { type: "string", description: "可选，YuE2 截断阶段：设 abc 时仅生成并返回 score.abc 供审谱/改谱，不渲染音频；默认 audio", enum: ["abc", "audio"] },
+          abc: { type: "string", description: "可选，直接传入经检查/修改的原生 YuE2 ABC 乐谱文本作为旋律/和声条件（配合 cot=full 或 cot=melody）" },
+          abcFile: { type: "string", description: "可选，本地 .abc 乐谱文件绝对路径（与 abc 二选一）" },
+          sourceAudio: { type: "string", description: "可选，原曲本地音频绝对路径（YuE2 自动调用 SheetSage2 转谱后进行翻唱或器乐翻奏）" },
+          keepHarmony: { type: "boolean", description: "可选，翻唱/翻奏时是否保留原曲和弦（默认 true 走 cot=full；设为 false 时自动去和弦并走 cot=melody 自由重编伴奏）" },
+          keepVoice: { type: "string", description: "可选，翻唱去和弦时保留的旋律声部，默认 both", enum: ["both", "Vocal", "Ins"] },
+          steps: { type: "number", description: "可选，推理步数（如 YuE2 NAR midpoint steps：默认 8 快速，24-32 更高音质）" },
+          guidanceScale: { type: "number", description: "可选，语义 CFG 引导系数（YuE2 默认 full/melody=1.0、off=1.01，可试验 1.2）" },
+          arLora: { type: "string", description: "可选，YuE2 AR 规划分支 LoRA/LoKr .safetensors 绝对路径（可先用 list_loras 查询）" },
+          arLoraScale: { type: "number", description: "可选，YuE2 AR LoRA 强度（默认 1.0，0 表示禁用）" },
+          narLora: { type: "string", description: "可选，YuE2 NAR 声学分支 LoRA/LoKr .safetensors 绝对路径（可先用 list_loras 查询）" },
+          narLoraScale: { type: "number", description: "可选，YuE2 NAR LoRA 强度（默认 1.0，0 表示禁用）" },
+          lora: { type: "string", description: "可选，ACE-Step 等单轨模型的 LoRA/LoKr .safetensors 绝对路径" },
+          loraScale: { type: "number", description: "可选，单轨 LoRA 强度（默认 1.0）" },
+          durationSec: { type: "number", description: "可选，期望时长。YuE2 不支持精确秒数，此值仅用于检查歌词结构并返回警告" },
+          lengthPreset: { type: "string", description: "可选，长度档位；YuE2 根据建议歌词行数近似控制", enum: ["short", "about_one_minute", "standard", "long"] },
+          seed: { type: "number", description: "可选，非负随机种子；固定后更容易复现" },
+        },
+        required: ["prompt"],
+      },
+    },
+    {
+      name: "list_loras",
+      description: "列出 AudioDesk 本地 LoRA 库中全部可用的 .safetensors 适配器及已配对的 YuE2 AR+NAR 组合（含路径、角色与触发词），可直接传给 submit_music 的 arLora/narLora/lora。",
+      inputSchema: { type: "object", properties: {}, required: [] },
+    },
+    {
+      name: "transcribe_music_score",
+      description: "音频转 ABC 乐谱（SheetSage2）：从本地歌曲音频提取原生两声部 ABC 旋律与和弦谱，支持直接去和弦（stripChords）或 Vocal→Ins 纯器乐移轨（instrumentalize）。异步任务，用 get_task 获取 textResult 与 score.abc。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "待提取乐谱的本地音频文件绝对路径（WAV/MP3/FLAC/M4A）" },
+          stripChords: { type: "boolean", description: "可选，是否去除和弦符号以生成 cot=melody 自由翻唱旋律谱，默认 false" },
+          instrumentalize: { type: "boolean", description: "可选，是否把 Vocal 音符事件迁入 Ins 以生成纯器乐翻奏谱，默认 false" },
+          keepVoice: { type: "string", description: "可选，去和弦时保留哪个声部的旋律（默认 both）", enum: ["both", "Vocal", "Ins"] },
+        },
+        required: ["filePath"],
+      },
+    },
+    {
+      name: "edit_music_score",
+      description: "纯 CPU 瞬时执行 YuE2 原生 ABC 乐谱工具：inspect（校验方言并输出小节/音符/和弦报告）、strip_chords（无损去和弦）、instrumentalize（Vocal→Ins 纯音乐移轨）、compare（比对改谱前后真实发声音符与节拍不变量）、compile_events（将拍位事件编译为合法原生 ABC）。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            description: "执行操作",
+            enum: ["inspect", "strip_chords", "instrumentalize", "compare", "compile_events"],
+          },
+          abc: { type: "string", description: "输入 ABC 文本（inspect / strip_chords / instrumentalize / compare 使用）" },
+          abcFile: { type: "string", description: "可选，输入 .abc 文件绝对路径（与 abc 二选一）" },
+          afterAbc: { type: "string", description: "compare 时改谱后的 ABC 文本" },
+          afterAbcFile: { type: "string", description: "compare 时改谱后的 .abc 文件绝对路径（与 afterAbc 二选一）" },
+          keepVoice: { type: "string", description: "strip_chords / compare 时指定声部，默认 both", enum: ["both", "Vocal", "Ins"] },
+          keepChords: { type: "boolean", description: "instrumentalize 时是否在 Vocal 休止轨保留原和弦，默认 true" },
+          overlap: { type: "string", description: "instrumentalize 遇到 Vocal/Ins 重叠时的策略：vocal（默认，保留全部 Vocal）或 error（报错）", enum: ["vocal", "error"] },
+          allowTempoChange: { type: "boolean", description: "compare 时是否允许有意修改 BPM，默认 false" },
+          events: {
+            type: "object",
+            description: "compile_events 专用：{ bpm, key, bars: [{ meter?, key?, section? }], notes: [[onset, dur, midiPitch]], chords?: [[onset, symbol]] }",
+          },
+          savePath: { type: "string", description: "可选，将转换或编译后的 .abc 直接写入指定本地路径" },
+        },
+        required: ["action"],
+      },
+    },
+    {
+      name: "submit_transcription",
+      description: "语音转文字：转录一个本地音频文件（优先 WAV），返回任务 id。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "本地音频文件的绝对路径" },
+          language: { type: "string", description: "可选，如 zh / en；缺省自动识别" },
+          model: { type: "string", description: "可选，指定转录模型家族或包 id" },
+        },
+        required: ["filePath"],
+      },
+    },
+    {
+      name: "submit_audio_enhance",
+      description: "音频增强降噪：提交一个本地音频文件做增强；没有可用模型时自动使用内置峰值归一化。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "本地音频文件的绝对路径" },
+          model: { type: "string", description: "可选，指定增强模型家族或包 id" },
+        },
+        required: ["filePath"],
+      },
+    },
+    {
+      name: "submit_audio_separation",
+      description: "音轨分离：把一个本地音频文件分离为人声 / 伴奏等音轨。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "本地音频文件的绝对路径" },
+          model: { type: "string", description: "可选，指定分离模型家族或包 id" },
+        },
+        required: ["filePath"],
+      },
+    },
+    {
+      name: "submit_voice_conversion",
+      description: "声音转换：把一段人声转换为目标音色（先用 list_voices 查音色）。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "本地人声文件的绝对路径" },
+          targetVoiceId: { type: "string", description: "目标音色 id（来自 list_voices）" },
+          model: { type: "string", description: "可选，指定声音转换模型家族或包 id" },
+        },
+        required: ["filePath", "targetVoiceId"],
+      },
+    },
+    {
+      name: "get_task",
+      description: "查询任务状态：进行中 / 完成 / 失败，以及结果文件路径（转录文本、warnings 与自动入库的 savedVoiceId 也会返回）。",
+      inputSchema: {
+        type: "object",
+        properties: { taskId: { type: "string", description: "submit_* 返回的任务 id" } },
+        required: ["taskId"],
+      },
+    },
+    {
+      name: "list_tasks",
+      description: "列出最近提交的任务（id、类型、状态），便于接续之前的任务。",
+      inputSchema: { type: "object", properties: {}, required: [] },
+    },
+  ];
+}
+
+/** OpenAI Chat Completions 的 tools 格式 */
+export function openAiTools(): unknown[] {
+  return aiToolDescriptors().map((t) => ({
+    type: "function",
+    function: { name: t.name, description: t.description, parameters: t.inputSchema },
+  }));
+}
+
+export function toolLabel(name: string): string {
+  const map: Record<string, string> = {
+    app_status: "查询状态",
+    list_models: "查看模型",
+    list_voices: "查看音色",
+    add_voice: "添加音色",
+    save_voice_card: "制作音色卡",
+    update_voice: "更新音色",
+    delete_voice: "删除音色",
+    export_voice_card: "导出音色包",
+    submit_tts: "文字配音",
+    submit_clone: "声音克隆",
+    submit_voice_design: "声音设计",
+    get_music_generation_guide: "音乐创作指南",
+    list_loras: "查看 LoRA",
+    submit_music: "音乐生成",
+    transcribe_music_score: "提取乐谱",
+    edit_music_score: "乐谱校验编辑",
+    submit_transcription: "语音转录",
+    submit_audio_enhance: "音频增强",
+    submit_audio_separation: "音轨分离",
+    submit_voice_conversion: "声音转换",
+    get_task: "查询任务",
+    list_tasks: "任务列表",
+  };
+  return map[name] ?? name;
+}
+
+const OP_LABELS: Record<string, string> = {
+  tts: "文字配音",
+  clone: "声音克隆",
+  design: "声音设计",
+  music: "音乐创作",
+  asr: "语音转录",
+  enhance: "音频增强",
+  separate: "音轨分离",
+  vc: "声音转换",
+  align: "对齐与分析",
+};
+
+async function resolveOperationModel(
+  settings: Settings,
+  operation: ModelOperation,
+  requestedModel = "",
+): Promise<{ ok: true; family: ModelFamily; pkg: ModelPackage } | { ok: false; error: string }> {
+  const available = modelsForOperation(operation);
+  const opLabel = OP_LABELS[operation] || operation;
+  if (!available.length) {
+    return { ok: false, error: `没有支持「${opLabel}」的模型声明，请让用户在模型管理页查看并下载。` };
+  }
+  const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
+  if (requestedModel) {
+    const family = available.find(item => item.family === requestedModel || item.packages.some(pkg => pkg.id === requestedModel));
+    if (!family) {
+      return {
+        ok: false,
+        error: `${opLabel}模型「${requestedModel}」不存在或不支持当前任务。请先用 list_models(operation="${operation}") 查询可用的 family 或 package id。`,
+      };
+    }
+    const exact = family.packages.find(pkg => pkg.id === requestedModel);
+    if (exact) {
+      return installed.has(exact.id)
+        ? { ok: true, family, pkg: exact }
+        : { ok: false, error: `模型包 ${exact.id} 尚未下载，请让用户在“模型管理”页安装后再试。` };
+    }
+    const recommended = recommendedPackage(family);
+    const pkg = recommended && installed.has(recommended.id)
+      ? recommended
+      : family.packages.find(item => installed.has(item.id));
+    return pkg
+      ? { ok: true, family, pkg }
+      : {
+          ok: false,
+          error: `${family.display_name} 尚未安装。推荐包：${recommended?.id ?? "未知"}。请让用户在“模型管理”页下载后再试。`,
+        };
+  }
+  const preferred = str(settings.modelDefaults[operation]);
+  const pick = (family: ModelFamily): ModelPackage | undefined =>
+    recommendedPackage(family) && installed.has(recommendedPackage(family)!.id)
+      ? recommendedPackage(family)
+      : family.packages.find((p) => installed.has(p.id)) ?? recommendedPackage(family);
+
+  for (const family of available) {
+    const byDefault = preferred ? family.packages.find((p) => p.id === preferred && installed.has(p.id)) : undefined;
+    if (byDefault) return { ok: true, family, pkg: byDefault };
+  }
+  for (const family of available) {
+    const pkg = pick(family);
+    if (pkg && installed.has(pkg.id)) return { ok: true, family, pkg };
+  }
+  const name = available[0].display_name;
+  const pkg = recommendedPackage(available[0]);
+  return {
+    ok: false,
+    error: `${name} 的模型尚未下载（推荐包：${pkg?.id ?? "未知"}）。请让用户在“模型管理”页下载后再试。`,
+  };
+}
+
+async function listVoices(): Promise<VoiceEntry[]> {
+  const r = await native.listVoices();
+  return r.voices;
+}
+
+async function ensureFile(path: string, what: string): Promise<ToolOutcome | null> {
+  const size = await native.fileSize(path);
+  if (!size) {
+    return { ok: false, error: `${what}不存在或无法读取：${path}。请向用户确认文件路径。` };
+  }
+  return null;
+}
+
+function enqueueTask(kind: Parameters<typeof queue.enqueue>[0], title: string, snapshot: Record<string, unknown>, runner: Parameters<typeof queue.enqueue>[3]) {
+  const task = queue.enqueue(kind, title, snapshot, runner);
+  return {
+    taskId: task.id,
+    status: "queued",
+    note: "任务已进入队列异步执行，用 get_task 查询进度；完成后结果自动保存到结果目录。",
+  };
+}
+
+function speechRunner(settings: Settings, voices: VoiceEntry[]) {
+  return (task: Parameters<typeof executeSpeech>[0], signal: Parameters<typeof executeSpeech>[1]) =>
+    executeSpeech(task, signal, settings, voices).then(async (patch) => {
+      await notifyIfHidden("AudioDesk", "语音生成已完成");
+      return patch;
+    });
+}
+
+function commonSpeechExtras(args: Record<string, unknown>) {
+  const speed = num(args.speed);
+  const seed = num(args.seed);
+  const emotionAlpha = num(args.emotionAlpha);
+  return {
+    language: str(args.language) || "",
+    speed: speed != null ? String(speed) : undefined,
+    seed: seed != null && Number.isInteger(seed) && seed >= 0 ? String(seed) : undefined,
+    instruct: str(args.instruct) || undefined,
+    emotion: str(args.emotion) || undefined,
+    emotionText: str(args.emotionText) || undefined,
+    emotionVector: str(args.emotionVector) || undefined,
+    emotionAlpha: emotionAlpha != null ? String(emotionAlpha) : undefined,
+    useEmotionText: args.useEmotionText === true ? true : undefined,
+  };
+}
+
+export async function executeAiTool(name: string, args: Record<string, unknown>): Promise<ToolOutcome> {
+  try {
+    switch (name) {
+      case "app_status": {
+        const [status, settings] = await Promise.all([native.serviceStatus(), native.getSettings()]);
+        return {
+          ok: true,
+          value: {
+            service: status.lifecycle,
+            healthy: status.healthy,
+            backend: status.backend,
+            version: status.version,
+            loadedModels: status.loadedModels,
+            engineDir: settings.engine.activeVersionDir || null,
+            resultsDir: settings.paths.resultsDir,
+          },
+        };
+      }
+      case "list_models": {
+        const settings = await native.getSettings();
+        const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
+        const ops = str(args.operation) as ModelOperation | "";
+        const list = (ops ? [ops] : ["tts", "clone", "design", "music", "asr", "enhance", "separate", "vc"]) as ModelOperation[];
+        const value = list.flatMap((op) => modelsForOperation(op).map(family => {
+          const packages = family.packages.map(pkg => ({
+            id: pkg.id,
+            name: pkg.display_name || pkg.id,
+            installed: installed.has(pkg.id),
+            recommended: pkg.id === family.recommended_package,
+          }));
+          return {
+            operation: op,
+            family: family.family,
+            name: family.display_name,
+            anyInstalled: packages.some(pkg => pkg.installed),
+            recommendedPackage: family.recommended_package || null,
+            packages,
+          };
+        }));
+        return { ok: true, value };
+      }
+      case "list_voices": {
+        const voices = await listVoices();
+        return {
+          ok: true,
+          value: voices.map(serializeVoice),
+        };
+      }
+      case "add_voice": {
+        const filePath = str(args.filePath);
+        if (!filePath) return { ok: false, error: "缺少 filePath 参数" };
+        const missing = await ensureFile(filePath, "音色文件");
+        if (missing) return missing;
+
+        const id = str(args.id) || undefined;
+        const overwrite = args.overwrite === true;
+
+        if (/\.adv$/i.test(filePath)) {
+          const imported = await native.importVoicePackage(filePath, id, overwrite);
+          notifyVoicesChanged();
+          const voices = await listVoices();
+          const entry = voices.find((v) => v.id === imported.id);
+          return {
+            ok: true,
+            value: entry ? serializeVoice(entry) : imported,
+          };
+        }
+
+        const displayName = str(args.displayName);
+        const promptText = str(args.promptText);
+        const language = normalizeVoiceLanguage(str(args.language));
+        const tone = str(args.tone);
+        const tags = strArray(args.tags);
+        const derivedId = id || (displayName ? displayName.replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "") || undefined : undefined);
+
+        const prepared = await prepareWavSource(filePath);
+        try {
+          const entry = await native.importVoice(
+            prepared.wavPath,
+            promptText,
+            derivedId,
+            overwrite,
+            language || undefined,
+            tone || undefined,
+          );
+          if (displayName || tags.length) {
+            await native.updateVoiceMeta(entry.id, displayName || entry.displayName, tags);
+          }
+          notifyVoicesChanged();
+          const voices = await listVoices();
+          const updated = voices.find((v) => v.id === entry.id) ?? entry;
+          return { ok: true, value: serializeVoice(updated) };
+        } finally {
+          if (prepared.cleanupDir) {
+            await native.removePath(prepared.cleanupDir).catch(() => undefined);
+          }
+        }
+      }
+      case "save_voice_card": {
+        const rawTakes = Array.isArray(args.takes) ? args.takes : [];
+        if (!rawTakes.length) {
+          return { ok: false, error: "takes 不能为空，至少需要提供 1 段录音（含 filePath 与 promptText）。" };
+        }
+        const voiceId = str(args.voiceId) || null;
+        const displayName = str(args.displayName);
+        const tags = strArray(args.tags);
+        if (!voiceId && !displayName) {
+          return { ok: false, error: "新建角色音色卡时必须提供 displayName；若要追加到已有角色，请传 voiceId。" };
+        }
+        if (voiceId) {
+          const voices = await listVoices();
+          if (!voices.some((v) => v.id === voiceId)) {
+            return { ok: false, error: `音色 ${voiceId} 不存在，请先用 list_voices 查询。` };
+          }
+        }
+
+        const pendingDir = await createPending(`mcp-card-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+        try {
+          const preparedTakes: { language?: string; source: string; tone: string; promptText: string }[] = [];
+          for (let i = 0; i < rawTakes.length; i += 1) {
+            const item = rawTakes[i] as Record<string, unknown>;
+            const filePath = str(item?.filePath || item?.source);
+            const promptText = str(item?.promptText);
+            const language = normalizeVoiceLanguage(str(item?.language));
+            const tone = str(item?.tone) || PRIMARY_TONE;
+            if (!filePath) return { ok: false, error: `第 ${i + 1} 段缺少 filePath` };
+            if (!promptText) return { ok: false, error: `第 ${i + 1} 段（${formatTakeLabel({ language, tone })}）缺少 promptText` };
+            const missing = await ensureFile(filePath, `第 ${i + 1} 段录音`);
+            if (missing) return missing;
+            const { wavPath } = await prepareWavSource(filePath, `${pendingDir}\\t${i}`);
+            preparedTakes.push({
+              ...(language ? { language } : {}),
+              source: wavPath,
+              tone,
+              promptText,
+            });
+          }
+
+          const entry = await native.saveVoiceCard({
+            id: voiceId,
+            displayName: voiceId ? "" : displayName,
+            tags: voiceId ? [] : tags,
+            takes: preparedTakes,
+          });
+
+          const primaryTone = str(args.primaryTone);
+          const primaryLanguage = normalizeVoiceLanguage(str(args.primaryLanguage));
+          if (!voiceId && primaryTone) {
+            await native.promoteVoiceTake(entry.id, primaryTone, primaryLanguage || undefined).catch(() => undefined);
+          }
+
+          notifyVoicesChanged();
+          const voices = await listVoices();
+          const finalEntry = voices.find((v) => v.id === entry.id) ?? entry;
+          return { ok: true, value: serializeVoice(finalEntry) };
+        } finally {
+          await native.removePath(pendingDir).catch(() => undefined);
+        }
+      }
+      case "update_voice": {
+        const voiceId = str(args.voiceId);
+        if (!voiceId) return { ok: false, error: "缺少 voiceId 参数" };
+        const voices = await listVoices();
+        const existing = voices.find((v) => v.id === voiceId);
+        if (!existing) return { ok: false, error: `音色 ${voiceId} 不存在，请用 list_voices 查询。` };
+
+        const nextName = args.displayName !== undefined ? str(args.displayName) || existing.displayName : existing.displayName;
+        const nextTags = Array.isArray(args.tags) ? strArray(args.tags) : existing.tags;
+        if (args.displayName !== undefined || Array.isArray(args.tags)) {
+          await native.updateVoiceMeta(voiceId, nextName, nextTags);
+        }
+        if (typeof args.promptText === "string") {
+          await native.updateVoicePrompt(voiceId, args.promptText.trim());
+        }
+        if (args.updateTake && typeof args.updateTake === "object") {
+          const u = args.updateTake as Record<string, unknown>;
+          const tone = str(u.tone);
+          if (!tone) return { ok: false, error: "updateTake 缺少 tone 参数" };
+          const lang = u.language !== undefined ? normalizeVoiceLanguage(str(u.language)) : undefined;
+          const nextPrompt = typeof u.promptText === "string" ? u.promptText.trim() : undefined;
+          const nextTone = typeof u.newTone === "string" && u.newTone.trim() ? u.newTone.trim() : undefined;
+          const nextLang =
+            "newLanguage" in u && u.newLanguage !== undefined
+              ? normalizeVoiceLanguage(str(u.newLanguage))
+              : undefined;
+          await native.updateVoiceTake(voiceId, tone, nextPrompt, nextTone, lang, nextLang);
+        }
+        if (args.promoteTake && typeof args.promoteTake === "object") {
+          const p = args.promoteTake as Record<string, unknown>;
+          const tone = str(p.tone);
+          const lang = normalizeVoiceLanguage(str(p.language));
+          if (!tone) return { ok: false, error: "promoteTake 缺少 tone 参数" };
+          await native.promoteVoiceTake(voiceId, tone, lang || undefined);
+        }
+        if (args.removeTake && typeof args.removeTake === "object") {
+          const r = args.removeTake as Record<string, unknown>;
+          const tone = str(r.tone);
+          const lang = normalizeVoiceLanguage(str(r.language));
+          if (!tone) return { ok: false, error: "removeTake 缺少 tone 参数" };
+          await native.removeVoiceTake(voiceId, tone, lang || undefined);
+        }
+
+        notifyVoicesChanged();
+        const refreshed = (await listVoices()).find((v) => v.id === voiceId) ?? existing;
+        return { ok: true, value: serializeVoice(refreshed) };
+      }
+      case "export_voice_card": {
+        const voiceId = str(args.voiceId);
+        if (!voiceId) return { ok: false, error: "缺少 voiceId 参数" };
+        const voices = await listVoices();
+        const existing = voices.find((v) => v.id === voiceId);
+        if (!existing) return { ok: false, error: `音色 ${voiceId} 不存在，请先用 list_voices 查询。` };
+
+        let outputPath = str(args.outputPath);
+        if (!outputPath) {
+          const settings = await native.getSettings();
+          const safeBase =
+            (existing.displayName || existing.id).replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim() || existing.id;
+          outputPath = `${settings.paths.resultsDir}\\voices\\${safeBase}.adv`;
+        } else if (!/\.adv$/i.test(outputPath)) {
+          outputPath = `${outputPath}.adv`;
+        }
+
+        await native.exportVoicePackage(voiceId, outputPath);
+        const takes = existing.takes ?? [];
+        const languages = voiceLanguages(takes)
+          .filter(Boolean)
+          .map((code) => ({ code, label: voiceLanguageLabel(code) }));
+        return {
+          ok: true,
+          value: {
+            voiceId: existing.id,
+            displayName: existing.displayName,
+            outputPath,
+            takeCount: Math.max(1, takes.length),
+            languages,
+          },
+        };
+      }
+      case "delete_voice": {
+        const voiceId = str(args.voiceId);
+        if (!voiceId) return { ok: false, error: "缺少 voiceId 参数" };
+        const voices = await listVoices();
+        if (!voices.some((v) => v.id === voiceId)) {
+          return { ok: false, error: `音色 ${voiceId} 不存在，请用 list_voices 查询。` };
+        }
+        await native.deleteVoice(voiceId);
+        notifyVoicesChanged();
+        return { ok: true, value: { deleted: true, voiceId } };
+      }
+      case "submit_tts": {
+        const text = str(args.text);
+        if (!text) return { ok: false, error: "缺少 text 参数" };
+        const settings = await native.getSettings();
+        const hit = await resolveOperationModel(settings, "tts", str(args.model));
+        if (!hit.ok) return hit;
+        const voice = str(args.voice);
+        if (voice && !hit.family.builtin_voices.includes(voice)) {
+          return {
+            ok: false,
+            error: `模型 ${hit.family.display_name} 不支持音色「${voice}」。可用内置音色：${hit.family.builtin_voices.join("、") || "（仅默认）"}。`,
+          };
+        }
+        const voices = await listVoices();
+        const extras = commonSpeechExtras(args);
+        return {
+          ok: true,
+          value: {
+            ...enqueueTask(
+              "tts",
+              `AI 助手 · 配音`,
+              {
+                family: hit.family.family,
+                packageId: hit.pkg.id,
+                precision: hit.pkg.precision,
+                text,
+                voice: voice || hit.family.default_voice,
+                sharedVoice: "",
+                ...extras,
+                mode: "tts",
+                referenceSource: "builtin",
+              },
+              speechRunner(settings, voices),
+            ),
+            effectiveModel: hit.family.family,
+            effectivePackage: hit.pkg.id,
+          },
+        };
+      }
+      case "submit_clone": {
+        const text = str(args.text);
+        const voiceId = str(args.voiceId);
+        const referenceAudio = str(args.referenceAudio);
+        if (!text) return { ok: false, error: "缺少 text 参数" };
+        if (!voiceId && !referenceAudio) {
+          return { ok: false, error: "需要提供 voiceId（音色库角色）或 referenceAudio（本地参考音频路径）之一。" };
+        }
+        const settings = await native.getSettings();
+        const hit = await resolveOperationModel(settings, "clone", str(args.model));
+        if (!hit.ok) return hit;
+        const needsRefText = hit.family.options.request.some((o) => o.name === "reference_text" && o.required);
+        const extras = commonSpeechExtras(args);
+        const voices = await listVoices();
+
+        if (referenceAudio) {
+          const missing = await ensureFile(referenceAudio, "参考音频");
+          if (missing) return missing;
+          const referenceText = str(args.referenceText);
+          if (needsRefText && !referenceText) {
+            return {
+              ok: false,
+              error: `所选模型 ${hit.family.display_name} 需要参考文本（referenceText），请提供参考录音中实际说出的文字。`,
+            };
+          }
+          // 临时克隆若传入非 WAV，转成 WAV 放到 cache/references 供队列异步执行使用
+          let refWavPath = referenceAudio;
+          if (!/\.wav$/i.test(referenceAudio)) {
+            const info = await native.getAppInfo();
+            const refDir = `${info.paths.cacheDir}\\references`;
+            await native.ensureDir(refDir);
+            refWavPath = await ensureMonoWav(referenceAudio, refDir, null);
+          }
+          const fileName = referenceAudio.split(/[\\/]/).pop() || "临时音频";
+          return {
+            ok: true,
+            value: {
+              ...enqueueTask(
+                "clone",
+                `AI 助手 · 克隆（${fileName}）`,
+                {
+                  family: hit.family.family,
+                  packageId: hit.pkg.id,
+                  precision: hit.pkg.precision,
+                  text,
+                  voice: "",
+                  sharedVoice: "",
+                  referenceAudio: refWavPath,
+                  referenceText,
+                  ...extras,
+                  mode: "clone",
+                  referenceSource: "temporary",
+                },
+                speechRunner(settings, voices),
+              ),
+              effectiveModel: hit.family.family,
+              effectivePackage: hit.pkg.id,
+            },
+          };
+        }
+
+        const voice = voices.find((v) => v.id === voiceId);
+        if (!voice) return { ok: false, error: `音色 ${voiceId} 不存在，请用 list_voices 查询可用音色。` };
+
+        const requestedLang = normalizeVoiceLanguage(str(args.voiceLanguage));
+        const requestedTone = str(args.tone);
+        const takes = voice.takes ?? [];
+
+        if (requestedLang && takes.length && !takes.some((t) => normalizeVoiceLanguage(t.language) === requestedLang)) {
+          const avail = voiceLanguages(takes).map(voiceLanguageLabel).join("、") || "默认";
+          return {
+            ok: false,
+            error: `角色「${voice.displayName}」没有语种「${voiceLanguageLabel(requestedLang)}」的录音。当前可用语种：${avail}。`,
+          };
+        }
+        if (requestedTone && takes.length) {
+          const pool = requestedLang
+            ? takes.filter((t) => normalizeVoiceLanguage(t.language) === requestedLang)
+            : takes;
+          if (!pool.some((t) => t.tone === requestedTone)) {
+            const avail = pool.map((t) => formatTakeLabel(t)).join("、");
+            return {
+              ok: false,
+              error: `角色「${voice.displayName}」没有匹配的语气「${requestedTone}」。可用录音：${avail}。`,
+            };
+          }
+        }
+
+        const effectiveLang = requestedLang || normalizeVoiceLanguage(extras.language);
+        const chosenTake = resolveVoiceTake(voice, effectiveLang, requestedTone);
+        const resolvedRefText = str(args.referenceText) || chosenTake?.promptText || voice.promptText || "";
+        if (needsRefText && !resolvedRefText) {
+          return {
+            ok: false,
+            error: `模型 ${hit.family.display_name} 需要参考文本，但角色「${voice.displayName}」所选录音未填写转录词；可传入 referenceText 或先用 update_voice 补全转录词。`,
+          };
+        }
+
+        const takeSuffix = chosenTake && takes.length > 1 ? ` · ${formatTakeLabel(chosenTake)}` : "";
+        return {
+          ok: true,
+          value: {
+            ...enqueueTask(
+              "clone",
+              `AI 助手 · 克隆（${voice.displayName}${takeSuffix}）`,
+              {
+                family: hit.family.family,
+                packageId: hit.pkg.id,
+                precision: hit.pkg.precision,
+                text,
+                voice: "",
+                sharedVoice: voiceId,
+                sharedLanguage: requestedLang || (chosenTake ? normalizeVoiceLanguage(chosenTake.language) : ""),
+                sharedTake: requestedTone || (chosenTake?.tone ?? ""),
+                refText: resolvedRefText,
+                ...extras,
+                mode: "clone",
+                referenceSource: "library",
+              },
+              speechRunner(settings, voices),
+            ),
+            effectiveModel: hit.family.family,
+            effectivePackage: hit.pkg.id,
+            selectedTake: chosenTake
+              ? { language: normalizeVoiceLanguage(chosenTake.language), tone: chosenTake.tone }
+              : null,
+          },
+        };
+      }
+      case "submit_voice_design": {
+        const text = str(args.text);
+        const voiceDescription = str(args.voiceDescription);
+        if (!text) return { ok: false, error: "缺少 text 参数" };
+        if (!voiceDescription) return { ok: false, error: "缺少 voiceDescription 参数（声音描述）" };
+
+        const settings = await native.getSettings();
+        const hit = await resolveOperationModel(settings, "design", str(args.model));
+        if (!hit.ok) return hit;
+
+        const saveRaw = args.saveAsVoice && typeof args.saveAsVoice === "object"
+          ? (args.saveAsVoice as Record<string, unknown>)
+          : null;
+        let saveSpec: { voiceId: string | null; displayName: string; language: string; tone: string; tags: string[] } | null = null;
+        const voices = await listVoices();
+        if (saveRaw) {
+          const targetId = str(saveRaw.voiceId) || null;
+          const displayName = str(saveRaw.displayName);
+          if (targetId && !voices.some((v) => v.id === targetId)) {
+            return { ok: false, error: `saveAsVoice.voiceId「${targetId}」不存在，请先用 list_voices 查询。` };
+          }
+          if (!targetId && !displayName) {
+            return { ok: false, error: "saveAsVoice 新建角色卡时必须提供 displayName（或传 voiceId 追加到已有角色）。" };
+          }
+          saveSpec = {
+            voiceId: targetId,
+            displayName,
+            language: normalizeVoiceLanguage(str(saveRaw.language) || str(args.language)),
+            tone: str(saveRaw.tone) || PRIMARY_TONE,
+            tags: strArray(saveRaw.tags),
+          };
+        }
+
+        const extras = commonSpeechExtras(args);
+        return {
+          ok: true,
+          value: {
+            ...enqueueTask(
+              "design",
+              saveSpec?.displayName ? `AI 助手 · 声音设计（${saveSpec.displayName}）` : "AI 助手 · 声音设计",
+              {
+                family: hit.family.family,
+                packageId: hit.pkg.id,
+                precision: hit.pkg.precision,
+                text,
+                voice: "",
+                sharedVoice: "",
+                ...extras,
+                instruct: voiceDescription,
+                mode: "design",
+                referenceSource: "builtin",
+              },
+              (task, signal) =>
+                executeSpeech(task, signal, settings, voices).then(async (patch) => {
+                  if (saveSpec && patch.status === "completed" && patch.resultPath) {
+                    try {
+                      const entry = await native.saveVoiceCard({
+                        id: saveSpec.voiceId,
+                        displayName: saveSpec.voiceId ? "" : saveSpec.displayName,
+                        tags: saveSpec.voiceId ? [] : saveSpec.tags,
+                        takes: [
+                          {
+                            ...(saveSpec.language ? { language: saveSpec.language } : {}),
+                            source: patch.resultPath,
+                            tone: saveSpec.tone,
+                            promptText: text,
+                          },
+                        ],
+                      });
+                      notifyVoicesChanged();
+                      await notifyIfHidden("AudioDesk", `声音设计完成，已存入「${entry.displayName}」`);
+                      return {
+                        ...patch,
+                        savedVoiceId: entry.id,
+                        textResult: `已自动保存到角色音色库：${entry.displayName}（id: ${entry.id}）`,
+                      };
+                    } catch (err) {
+                      const reason = err instanceof Error ? err.message : String(err);
+                      await notifyIfHidden("AudioDesk", "声音设计已完成（自动入库失败）");
+                      return {
+                        ...patch,
+                        warnings: [...(patch.warnings ?? []), `声音已生成，但自动保存到音色库失败：${reason}`],
+                      };
+                    }
+                  }
+                  await notifyIfHidden("AudioDesk", "声音设计已完成");
+                  return patch;
+                }),
+            ),
+            effectiveModel: hit.family.family,
+            effectivePackage: hit.pkg.id,
+            willAutoSaveVoice: Boolean(saveSpec),
+          },
+        };
+      }
+      case "get_music_generation_guide": {
+        const model = str(args.model) || "yue2";
+        if (model !== "yue2") {
+          return { ok: false, error: `当前还没有 ${model} 的专用创作指南；可用值：yue2。` };
+        }
+        return { ok: true, value: yue2Guide(args) };
+      }
+      case "submit_music": {
+        const prompt = str(args.prompt);
+        if (!prompt) return { ok: false, error: "缺少 prompt 参数" };
+        const settings = await native.getSettings();
+        const hit = await resolveOperationModel(settings, "music", str(args.model));
+        if (!hit.ok) return hit;
+        const duration = num(args.durationSec);
+        const seed = num(args.seed);
+        if (seed != null && (!Number.isInteger(seed) || seed < 0)) {
+          return { ok: false, error: "seed 必须是非负整数" };
+        }
+        const steps = num(args.steps);
+        if (steps != null && (!Number.isInteger(steps) || steps < 1)) {
+          return { ok: false, error: "steps 必须是正整数" };
+        }
+        const guidanceScale = num(args.guidanceScale);
+        if (guidanceScale != null && (guidanceScale < 0 || guidanceScale > 20)) {
+          return { ok: false, error: "guidanceScale 必须在 0 到 20 之间" };
+        }
+        const instrumental = args.instrumental === true;
+        const lyrics = instrumental ? "" : str(args.lyrics);
+        const title = str(args.title);
+        const lengthPreset = str(args.lengthPreset);
+        if (lengthPreset && !(lengthPreset in MUSIC_LENGTH_PRESETS)) {
+          return { ok: false, error: `未知 lengthPreset：${lengthPreset}` };
+        }
+        const cot = str(args.cot);
+        if (cot && !["full", "melody", "off"].includes(cot)) {
+          return { ok: false, error: `未知 cot 模式：${cot}（可用 full / melody / off）` };
+        }
+        const stopAfter = str(args.stopAfter) || "audio";
+        if (!["abc", "audio"].includes(stopAfter)) {
+          return { ok: false, error: `未知 stopAfter：${stopAfter}（可用 abc / audio）` };
+        }
+        const sourceAudio = str(args.sourceAudio);
+        const arLora = str(args.arLora);
+        const narLora = str(args.narLora);
+        const genericLora = str(args.lora);
+        const arLoraScale = num(args.arLoraScale);
+        const narLoraScale = num(args.narLoraScale);
+        const loraScale = num(args.loraScale);
+        if (arLora) {
+          const missing = await ensureFile(arLora, "AR LoRA 权重文件");
+          if (missing) return missing;
+        }
+        if (narLora) {
+          const missing = await ensureFile(narLora, "NAR LoRA 权重文件");
+          if (missing) return missing;
+        }
+        if (genericLora) {
+          const missing = await ensureFile(genericLora, "LoRA 权重文件");
+          if (missing) return missing;
+        }
+        let abcText = str(args.abc);
+        const abcFile = str(args.abcFile);
+        if (!abcText && abcFile) {
+          const missing = await ensureFile(abcFile, "ABC 乐谱文件");
+          if (missing) return missing;
+          abcText = (await native.readText(abcFile)).trim();
+        }
+        const yue2 = hit.family.family === "yue2";
+        const warnings: string[] = [];
+
+        if (sourceAudio) {
+          const missing = await ensureFile(sourceAudio, "翻唱原曲音频");
+          if (missing) return missing;
+          if (yue2) {
+            const transcriber = packageById(SHEETSAGE2_PACKAGE_ID);
+            const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
+            if (!transcriber || !installed.has(transcriber.pkg.id)) {
+              return {
+                ok: false,
+                error: "YuE2 音频翻唱需要本机已安装 SheetSage2（sheetsage2_orig），请先在模型管理页下载。",
+              };
+            }
+          }
+        }
+        if (yue2 && abcText) {
+          if (cot === "off") {
+            return { ok: false, error: "传入自定义 ABC 乐谱时不能使用 cot=\"off\"，请使用 cot=\"full\" 或 cot=\"melody\"。" };
+          }
+          try {
+            const report = inspectYue2Abc(abcText);
+            if (cot === "melody" && report.voices.Vocal.chordCount > 0) {
+              warnings.push("当前 ABC 仍包含和弦符号；cot=\"melody\" 不会自动去和弦，建议先调 edit_music_score(action=\"strip_chords\") 或设 keepHarmony=false。");
+            }
+          } catch (err) {
+            return {
+              ok: false,
+              error: `传入的 ABC 乐谱不符合 YuE2 原生方言：${err instanceof Error ? err.message : String(err)}`,
+            };
+          }
+        }
+
+        const keepHarmony =
+          typeof args.keepHarmony === "boolean"
+            ? args.keepHarmony
+            : cot === "melody"
+              ? false
+              : true;
+        const keepVoice = (str(args.keepVoice) || "both") as "both" | Yue2VoiceName;
+        if (!["both", "Vocal", "Ins"].includes(keepVoice)) {
+          return { ok: false, error: `未知 keepVoice：${keepVoice}（可用 both / Vocal / Ins）` };
+        }
+        const instrumentalTransfer =
+          typeof args.instrumentalTransfer === "boolean"
+            ? args.instrumentalTransfer
+            : yue2 && instrumental && !abcText && cot !== "off" && stopAfter === "audio";
+
+        const lyricLines = effectiveLyricLines(lyrics);
+        const length = musicLengthAdvice(duration, lengthPreset);
+        if (yue2 && duration != null && stopAfter === "audio") {
+          warnings.push("YuE2 不支持精确 durationSec，最终长度主要由歌词结构和有效歌词行数决定。");
+          if (!instrumental && !sourceAudio && !abcText && (lyricLines < length.suggestedLyricLines.min || lyricLines > length.suggestedLyricLines.max)) {
+            warnings.push(
+              `当前有 ${lyricLines} 行有效歌词；目标约 ${duration} 秒时建议 ${length.suggestedLyricLines.min}-${length.suggestedLyricLines.max} 行。`,
+            );
+          }
+        }
+        if (yue2 && prompt.split(/[,，]/).filter(Boolean).length < 4) {
+          warnings.push("YuE2 风格描述较短；建议写明语言、流派、情绪、主唱、主要乐器、速度和制作风格。");
+        }
+
+        const isCover = Boolean(sourceAudio);
+        const taskLabel = stopAfter === "abc"
+          ? (title ? `AI 助手 · 乐谱规划 ${title}` : "AI 助手 · 乐谱规划")
+          : isCover
+            ? (title ? `AI 助手 · 翻唱 ${title}` : "AI 助手 · 翻唱")
+            : title
+              ? `AI 助手 · ${title}`
+              : "AI 助手 · 音乐";
+
+        const queued = enqueueTask(
+          "music",
+          taskLabel,
+          {
+            mode: isCover ? "cover" : "simple",
+            title,
+            family: hit.family.family,
+            packageId: hit.pkg.id,
+            precision: hit.pkg.precision,
+            prompt: instrumental && !/(纯音乐|无人声|instrumental)/i.test(prompt) ? `${prompt}, instrumental, no vocals` : prompt,
+            lyrics,
+            instrumental,
+            instrumentalTransfer,
+            sourceAudio: sourceAudio || undefined,
+            abc: abcText || undefined,
+            cot: cot || undefined,
+            stopAfter,
+            keepHarmony,
+            keepVoice,
+            steps: steps != null ? String(steps) : undefined,
+            guidance: guidanceScale != null ? String(guidanceScale) : undefined,
+            arLora: arLora || undefined,
+            arLoraScale: arLora && arLoraScale != null ? String(arLoraScale) : undefined,
+            narLora: narLora || undefined,
+            narLoraScale: narLora && narLoraScale != null ? String(narLoraScale) : undefined,
+            lora: genericLora || undefined,
+            loraScale: genericLora && loraScale != null ? String(loraScale) : undefined,
+            seed: seed != null ? String(seed) : undefined,
+            duration: !yue2 && duration ? String(duration) : undefined,
+            requestedDurationSec: duration,
+            lengthPreset: lengthPreset || undefined,
+            durationControl: yue2 ? "lyrics_structure" : duration ? "duration_sec" : "model_default",
+            route: isCover ? "cover" : "text2music",
+          },
+          (task, signal) =>
+            executeMusic(task, signal, settings).then(async (patch) => {
+              await notifyIfHidden(
+                "AudioDesk",
+                stopAfter === "abc"
+                  ? "ABC 乐谱规划完成"
+                  : patch.warnings?.length
+                    ? "音乐生成完成（含提醒）"
+                    : "音乐生成完成",
+              );
+              return patch;
+            }),
+        );
+        return {
+          ok: true,
+          value: {
+            ...queued,
+            effectiveModel: hit.family.family,
+            effectivePackage: hit.pkg.id,
+            stopAfter,
+            cot: cot || (isCover ? (keepHarmony ? "full" : "melody") : "full"),
+            instrumentalTransfer,
+            requestedDurationSec: duration ?? null,
+            durationControl: yue2 ? "lyrics_structure" : duration ? "duration_sec" : "model_default",
+            effectiveLyricLines: lyricLines,
+            suggestedLyricLines: yue2 && (duration != null || lengthPreset) ? length.suggestedLyricLines : null,
+            warnings,
+          },
+        };
+      }
+      case "list_loras": {
+        const inventory = await native.listLoras();
+        return { ok: true, value: inventory };
+      }
+      case "transcribe_music_score": {
+        const file = str(args.filePath);
+        if (!file) return { ok: false, error: "缺少 filePath 参数" };
+        const missing = await ensureFile(file, "待转谱音频");
+        if (missing) return missing;
+        const settings = await native.getSettings();
+        const transcriber = packageById(SHEETSAGE2_PACKAGE_ID);
+        const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
+        if (!transcriber || !installed.has(transcriber.pkg.id)) {
+          return {
+            ok: false,
+            error: "SheetSage2（sheetsage2_orig）尚未安装，请先在模型管理页下载后再提取乐谱。",
+          };
+        }
+        const stripChords = args.stripChords === true;
+        const instrumentalize = args.instrumentalize === true;
+        const keepVoice = (str(args.keepVoice) || "both") as "both" | Yue2VoiceName;
+        if (!["both", "Vocal", "Ins"].includes(keepVoice)) {
+          return { ok: false, error: `未知 keepVoice：${keepVoice}（可用 both / Vocal / Ins）` };
+        }
+        const fileName = file.split(/[\\/]/).pop() || file;
+        return {
+          ok: true,
+          value: enqueueTask(
+            "music",
+            `AI 助手 · 乐谱提取 ${fileName}`,
+            {
+              tool: "score_transcribe",
+              family: "sheetsage2",
+              packageId: transcriber.pkg.id,
+              file,
+              sourceAudio: file,
+              stripChords,
+              instrumentalize,
+              keepVoice,
+            },
+            (task, signal) =>
+              executeScoreTranscription(task, signal, settings).then(async (patch) => {
+                await notifyIfHidden("AudioDesk", "乐谱提取完成");
+                return patch;
+              }),
+          ),
+        };
+      }
+      case "edit_music_score": {
+        const action = str(args.action);
+        if (!["inspect", "strip_chords", "instrumentalize", "compare", "compile_events"].includes(action)) {
+          return { ok: false, error: `未知 action：${action || "（空）"}（可用 inspect / strip_chords / instrumentalize / compare / compile_events）` };
+        }
+        const loadAbc = async (textKey: string, fileKey: string, label: string): Promise<string> => {
+          const direct = str(args[textKey]);
+          if (direct) return direct;
+          const filePath = str(args[fileKey]);
+          if (!filePath) throw new Error(`缺少 ${textKey} 或 ${fileKey}（${label}）`);
+          const missing = await ensureFile(filePath, label);
+          if (missing) throw new Error(missing.error || `${label}不存在`);
+          return (await native.readText(filePath)).trim();
+        };
+        const savePath = str(args.savePath);
+
+        if (action === "inspect") {
+          const abc = await loadAbc("abc", "abcFile", "ABC 乐谱");
+          const report = inspectYue2Abc(abc);
+          return { ok: true, value: { valid: true, report } };
+        }
+        if (action === "strip_chords") {
+          const abc = await loadAbc("abc", "abcFile", "原 ABC 乐谱");
+          const keepVoice = (str(args.keepVoice) || "both") as "both" | Yue2VoiceName;
+          if (!["both", "Vocal", "Ins"].includes(keepVoice)) {
+            return { ok: false, error: `未知 keepVoice：${keepVoice}` };
+          }
+          const output = stripYue2Chords(abc, keepVoice);
+          if (savePath) await native.writeText(savePath, output);
+          return {
+            ok: true,
+            value: {
+              abc: output,
+              keepVoice,
+              report: inspectYue2Abc(output),
+              savedPath: savePath || null,
+            },
+          };
+        }
+        if (action === "instrumentalize") {
+          const abc = await loadAbc("abc", "abcFile", "原 ABC 乐谱");
+          const overlap = (str(args.overlap) || "vocal") as "vocal" | "error";
+          if (!["vocal", "error"].includes(overlap)) {
+            return { ok: false, error: `未知 overlap：${overlap}（可用 vocal / error）` };
+          }
+          const keepChords = args.keepChords !== false;
+          const { abc: output, transfer } = instrumentalizeYue2Abc(abc, { overlap, keepChords });
+          if (savePath) await native.writeText(savePath, output);
+          return {
+            ok: true,
+            value: {
+              abc: output,
+              transfer,
+              report: inspectYue2Abc(output),
+              savedPath: savePath || null,
+            },
+          };
+        }
+        if (action === "compare") {
+          const beforeAbc = await loadAbc("abc", "abcFile", "修改前 ABC 乐谱");
+          const afterAbc = await loadAbc("afterAbc", "afterAbcFile", "修改后 ABC 乐谱");
+          const keepVoice = (str(args.keepVoice) || "both") as "both" | Yue2VoiceName;
+          if (!["both", "Vocal", "Ins"].includes(keepVoice)) {
+            return { ok: false, error: `未知 keepVoice：${keepVoice}` };
+          }
+          const allowTempoChange = args.allowTempoChange === true;
+          const comparison = compareYue2Abc(beforeAbc, afterAbc, { voices: keepVoice, allowTempoChange });
+          return { ok: true, value: comparison };
+        }
+        // compile_events
+        if (!args.events || typeof args.events !== "object") {
+          return { ok: false, error: "compile_events 缺少 events 对象（需含 bpm、bars、notes）" };
+        }
+        const compiled = compileYue2Events(args.events as Yue2EventScoreInput);
+        // 额外用 parseYue2Abc 双重确认可逆性
+        parseYue2Abc(compiled.abc);
+        if (savePath) await native.writeText(savePath, compiled.abc);
+        return {
+          ok: true,
+          value: {
+            abc: compiled.abc,
+            report: compiled.report,
+            savedPath: savePath || null,
+          },
+        };
+      }
+      case "submit_transcription":
+      case "submit_audio_enhance":
+      case "submit_audio_separation":
+      case "submit_voice_conversion": {
+        const file = str(args.filePath);
+        if (!file) return { ok: false, error: "缺少 filePath 参数" };
+        const missing = await ensureFile(file, "输入音频");
+        if (missing) return missing;
+        const toolMap = {
+          submit_transcription: "asr",
+          submit_audio_enhance: "enhance",
+          submit_audio_separation: "separate",
+          submit_voice_conversion: "vc",
+        } as const;
+        const tool = toolMap[name as keyof typeof toolMap];
+        if (!tool) return { ok: false, error: `未知工具：${name}` };
+        const settings = await native.getSettings();
+        const voices = await listVoices();
+        const operation = tool as ModelOperation;
+        const hit = await resolveOperationModel(settings, operation, str(args.model));
+        // 增强在无模型时可退回内置峰值归一化
+        if (!hit.ok && tool !== "enhance") return hit;
+        const builtin = tool === "enhance" && !hit.ok;
+        let targetVoiceId = "";
+        if (tool === "vc") {
+          targetVoiceId = str(args.targetVoiceId);
+          const voice = voices.find((v) => v.id === targetVoiceId);
+          if (!voice) return { ok: false, error: `目标音色 ${targetVoiceId || "（空）"} 不存在，请用 list_voices 查询。` };
+        }
+        const label = { asr: "转录", enhance: "增强", separate: "分离", vc: "声音转换" }[tool]!;
+        const fileName = file.split(/[\\/]/).pop() || file;
+        return {
+          ok: true,
+          value: enqueueTask(
+            tool,
+            `AI 助手 · ${label} ${fileName}`,
+            {
+              tool,
+              family: hit.ok ? hit.family.family : undefined,
+              packageId: hit.ok ? hit.pkg.id : undefined,
+              precision: hit.ok ? hit.pkg.precision : undefined,
+              file,
+              language: str(args.language) || undefined,
+              targetVoice: targetVoiceId || undefined,
+              builtin: builtin || undefined,
+            },
+            (task, signal) =>
+              executeAudio(task, signal, settings, voices).then(async (patch) => {
+                await notifyIfHidden("AudioDesk", "音频处理完成");
+                return patch;
+              }),
+          ),
+        };
+      }
+      case "get_task": {
+        const id = str(args.taskId);
+        const task = queue.list().find((t) => t.id === id);
+        if (!task) return { ok: false, error: `任务 ${id || "（空）"} 不存在，可用 list_tasks 查看最近任务。` };
+        return {
+          ok: true,
+          value: {
+            id: task.id,
+            title: task.title,
+            kind: task.kind,
+            status: task.status,
+            elapsedMs: task.elapsedMs ?? null,
+            error: task.error ?? null,
+            textResult: task.textResult ?? null,
+            warnings: task.warnings ?? [],
+            savedVoiceId: task.savedVoiceId ?? null,
+            resultPath: task.resultPath ?? null,
+            resultDir: task.resultDir ?? null,
+            tracks: task.tracks?.map((t) => t.name) ?? [],
+          },
+        };
+      }
+      case "list_tasks": {
+        const tasks = queue.list().slice(0, 10);
+        return {
+          ok: true,
+          value: tasks.map((t) => ({ id: t.id, title: t.title, kind: t.kind, status: t.status, createdAt: t.createdAt })),
+        };
+      }
+      default:
+        return { ok: false, error: `未知工具：${name}` };
+    }
+  } catch (err) {
+    const message = err instanceof AppError ? err.message : err instanceof Error ? err.message : String(err);
+    return { ok: false, error: message };
+  }
+}
