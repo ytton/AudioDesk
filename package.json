@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:check": "tsc -b && vite build --mode check",
     "preview": "vite preview",
     "tauri": "tauri",
     "catalog": "python scripts/build-catalog.py",

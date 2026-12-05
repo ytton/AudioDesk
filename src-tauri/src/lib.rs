@@ -2,6 +2,7 @@ mod ai;
 mod autostart;
 mod engine;
 mod mcp;
+mod mcp_tunnel;
 mod model_import;
 mod music_style;
 mod resolve_bridge;
@@ -161,6 +162,7 @@ pub struct AppState {
     pub cancel_ai: Mutex<Option<Arc<AtomicBool>>>,
     pub downloads: Mutex<std::collections::HashMap<String, Arc<AtomicBool>>>,
     pub mcp: mcp::McpState,
+    pub mcp_tunnel: mcp_tunnel::McpTunnelState,
     pub lora_train: lora_train::LoraTrainManager,
     pub exiting: AtomicBool,
     pub tray_ok: AtomicBool,
@@ -295,6 +297,7 @@ async fn save_settings(
         }
     }
     if mcp_changed {
+        state.mcp_tunnel.stop(&app);
         state.mcp.sync(&app, &saved.mcp).await;
     }
     Ok(saved)
@@ -558,6 +561,23 @@ fn mcp_bridge_complete(state: State<'_, AppState>, id: u64, result: serde_json::
 #[tauri::command]
 fn mcp_status(state: State<AppState>) -> serde_json::Value {
     state.mcp.status()
+}
+
+#[tauri::command]
+fn mcp_tunnel_status(state: State<AppState>) -> mcp_tunnel::TunnelStatus {
+    state.mcp_tunnel.status()
+}
+
+#[tauri::command]
+fn mcp_tunnel_start(app: AppHandle, state: State<AppState>) -> CmdResult<mcp_tunnel::TunnelStatus> {
+    let bridge = state.mcp.running_bridge().ok_or_else(||
+        CommandError::operational("mcp_stopped", "请先开启 MCP 服务并等待启动完成", "mcp_tunnel_start"))?;
+    Ok(state.mcp_tunnel.start(&app, bridge, paths::default_app_data().join("tools").join("cloudflared")))
+}
+
+#[tauri::command]
+fn mcp_tunnel_stop(app: AppHandle, state: State<AppState>) -> mcp_tunnel::TunnelStatus {
+    state.mcp_tunnel.stop(&app)
 }
 
 #[tauri::command]
@@ -1298,6 +1318,7 @@ pub fn run() {
             cancel_ai: Mutex::new(None),
             downloads: Mutex::new(std::collections::HashMap::new()),
             mcp: mcp::McpState::new(),
+            mcp_tunnel: mcp_tunnel::McpTunnelState::default(),
             lora_train: lora_train::LoraTrainManager::new(),
             exiting: AtomicBool::new(false),
             tray_ok: AtomicBool::new(false),
@@ -1325,6 +1346,9 @@ pub fn run() {
             ai_chat_cancel,
             mcp_bridge_complete,
             mcp_status,
+            mcp_tunnel_status,
+            mcp_tunnel_start,
+            mcp_tunnel_stop,
             resolve_call,
             resolve_ping,
             resolve_install_script,
@@ -1471,6 +1495,7 @@ pub fn run() {
         .run(|app, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 let state = app.state::<AppState>();
+                state.mcp_tunnel.stop_now();
                 if !state.exiting.load(Ordering::Relaxed) {
                     state.exiting.store(true, Ordering::Relaxed);
                     let _ = state.service.stop(app);

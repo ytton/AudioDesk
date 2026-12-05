@@ -15,6 +15,7 @@ import type {
   LoraTrainRequest,
   LoraTrainSnapshot,
   MusicStyleAnalysis,
+  McpTunnelStatus,
   ProxyJson,
   ResourceSample,
   ServiceStatus,
@@ -131,6 +132,9 @@ export const native = {
   mcpBridgeComplete: (id: number, result: { ok: boolean; value?: unknown; error?: string }) =>
     call<boolean>("mcp_bridge_complete", { id, result }),
   mcpStatus: () => call<{ running: boolean; port: number | null; error: string | null; host?: string | null }>("mcp_status"),
+  mcpTunnelStatus: () => call<McpTunnelStatus>("mcp_tunnel_status"),
+  mcpTunnelStart: () => call<McpTunnelStatus>("mcp_tunnel_start"),
+  mcpTunnelStop: () => call<McpTunnelStatus>("mcp_tunnel_stop"),
   resolveCall: <T>(func: string, args: Record<string, unknown>) => call<T>("resolve_call", { func, args }),
   resolvePing: () => call<{ ok: boolean; version?: string; scriptVersion?: number; scriptCurrent?: number }>("resolve_ping"),
   resolveInstallScript: () => call<string>("resolve_install_script"),

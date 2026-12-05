@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { McpTunnelSettings } from "@/components/McpTunnelSettings";
 import { native, onEvent } from "@/lib/native";
 import type { McpSettings } from "@/lib/types";
 
@@ -127,6 +128,7 @@ export function McpSettingsSection(props: { value: McpSettings; onChange: (mcp: 
           Claude Code 可用：<code className="font-mono select-text">claude mcp add --transport http audiodesk {url}{lan ? ' --header "Authorization: Bearer <访问密钥>"' : ""}</code>
         </p>
       </div>
+      <McpTunnelSettings serviceRunning={mcp.enabled && status?.running === true} />
     </section>
   );
 }

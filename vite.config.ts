@@ -5,7 +5,9 @@ import tailwindcss from "@tailwindcss/vite";
 
 const host = process.env.TAURI_DEV_HOST;
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  publicDir: mode === "check" ? false : "public",
+  build: mode === "check" ? { outDir: "artifacts/frontend-build", emptyOutDir: true } : undefined,
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -24,4 +26,4 @@ export default defineConfig({
       ignored: ["**/src-tauri/**", "**/workspace/**"],
     },
   },
-});
+}));

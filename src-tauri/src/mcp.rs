@@ -338,6 +338,19 @@ pub fn router<B: Bridge>(bridge: B) -> Router {
         .with_state(bridge)
 }
 
+/// 隧道使用独立随机路径；不进入局域网服务的 loopback 免密中间件。
+pub fn private_router<B: Bridge>(bridge: B, path: &str) -> Router {
+    Router::new()
+        .route(path, post(handle_post::<B>).get(handle_get).options(handle_options))
+        .layer(middleware::from_fn(|request: Request, next: Next| async move {
+            if request.headers().contains_key("origin") {
+                return (StatusCode::FORBIDDEN, "Browser origin is not allowed").into_response();
+            }
+            next.run(request).await
+        }))
+        .with_state(bridge)
+}
+
 /// 测试入口沿用真实服务器的访问校验。
 #[cfg(test)]
 pub async fn serve<B: Bridge>(bridge: B, listener: tokio::net::TcpListener) {
@@ -424,6 +437,11 @@ impl McpState {
             "error": inner.last_error,
             "host": inner.running_settings.as_ref().map(|s| &s.host),
         })
+    }
+
+    pub fn running_bridge(&self) -> Option<AppBridge> {
+        if self.inner.lock().unwrap().running_port.is_none() { return None; }
+        self.bridge.lock().unwrap().clone()
     }
 
     fn stop_locked(inner: &mut McpServerHandle) {
@@ -692,5 +710,33 @@ mod tests {
             .json(&json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}))
             .send().await.unwrap();
         assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[tokio::test]
+    async fn tunnel_entry_requires_private_path_even_from_loopback() {
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let bridge = FakeBridge::default();
+        let calls = bridge.calls.clone();
+        let app = private_router(bridge, "/mcp/private-test-token");
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/list"});
+        for path in ["/mcp", "/mcp/wrong", "/", "/mcp/private-test-token/extra"] {
+            let response = client.post(format!("http://127.0.0.1:{port}{path}"))
+                .header("x-forwarded-for", "127.0.0.1").json(&body).send().await.unwrap();
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        }
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        let url = format!("http://127.0.0.1:{port}/mcp/private-test-token");
+        let rejected = client.post(&url).header("origin", "https://untrusted.example").json(&body).send().await.unwrap();
+        assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        let response = client.post(&url).json(&body).send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        task.abort();
+        let _ = task.await;
+        assert!(client.post(&url).json(&body).send().await.is_err());
     }
 }

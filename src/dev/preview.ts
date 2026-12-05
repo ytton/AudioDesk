@@ -4,6 +4,8 @@
  * 仅在 window 缺少宿主对象时激活，打包到桌面端不受影响。
  */
 
+import type { McpTunnelStatus } from "@/lib/types";
+
 const FAKE_SETTINGS = {
   schemaVersion: 1,
   autoStart: false,
@@ -68,6 +70,20 @@ let previewVoices: {
           },
 ];
 
+let previewTunnel: McpTunnelStatus = { phase: "stopped", url: null, error: null, downloadedBytes: 0, totalBytes: null };
+const previewListeners = new Map<number, { event: string; handler: number }>();
+let nextListener = 1;
+
+function emitPreviewEvent(event: string, payload: unknown) {
+  const w = window as unknown as Record<string, unknown>;
+  for (const [id, listener] of previewListeners) {
+    if (listener.event === event) {
+      const callback = w[`_${listener.handler}`];
+      if (typeof callback === "function") callback({ event, id, payload });
+    }
+  }
+}
+
 function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   switch (cmd) {
     case "get_settings":
@@ -81,8 +97,35 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
     case "update_voice_meta":
     case "update_voice_prompt":
       return null;
-    case "save_settings":
-      return (args as { settings?: unknown })?.settings ?? FAKE_SETTINGS;
+    case "save_settings": {
+      const settings = (args as { settings: typeof FAKE_SETTINGS }).settings;
+      const mcpChanged = JSON.stringify(FAKE_SETTINGS.mcp) !== JSON.stringify(settings.mcp);
+      Object.assign(FAKE_SETTINGS, settings);
+      if (mcpChanged) {
+        previewTunnel = { phase: "stopped", url: null, error: null, downloadedBytes: 0, totalBytes: null };
+        emitPreviewEvent("mcp-tunnel-status", previewTunnel);
+        emitPreviewEvent("mcp-status", { running: settings.mcp.enabled, port: settings.mcp.port, host: settings.mcp.host, error: null });
+      }
+      return settings;
+    }
+    case "mcp_status":
+      return { running: FAKE_SETTINGS.mcp.enabled, port: FAKE_SETTINGS.mcp.port, host: FAKE_SETTINGS.mcp.host, error: null };
+    case "mcp_tunnel_status":
+      return previewTunnel;
+    case "mcp_tunnel_start":
+      if (!FAKE_SETTINGS.mcp.enabled) throw new Error("请先开启 MCP 服务");
+      previewTunnel = { phase: "starting", url: null, error: null, downloadedBytes: 0, totalBytes: null };
+      emitPreviewEvent("mcp-tunnel-status", previewTunnel);
+      window.setTimeout(() => {
+        if (previewTunnel.phase !== "starting") return;
+        previewTunnel = { ...previewTunnel, phase: "running", url: `https://preview-example.trycloudflare.com/mcp/${crypto.randomUUID().replaceAll("-", "")}` };
+        emitPreviewEvent("mcp-tunnel-status", previewTunnel);
+      }, 1200);
+      return previewTunnel;
+    case "mcp_tunnel_stop":
+      previewTunnel = { phase: "stopped", url: null, error: null, downloadedBytes: 0, totalBytes: null };
+      emitPreviewEvent("mcp-tunnel-status", previewTunnel);
+      return previewTunnel;
     case "get_service_status":
       return { lifecycle: "stopped", healthy: false, pid: null, port: 8080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
     case "resolve_ping":
@@ -180,7 +223,7 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
     case "restart_service":
       return { lifecycle: "stopped", healthy: false, pid: null, port: 8080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
     default:
-      if (cmd.startsWith("plugin:event|")) return handleEventPlugin(cmd);
+      if (cmd.startsWith("plugin:event|")) return handleEventPlugin(cmd, args);
       // 浏览器预览下没法弹系统文件框，直接返回一条假路径，方便截图验证后续界面
       if (cmd.startsWith("plugin:dialog|open")) return "E:\Media\ref_take.wav";
       if (cmd.startsWith("plugin:dialog|save")) return "E:\Media\out.wav";
@@ -188,10 +231,15 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
   }
 }
 
-/** @tauri-apps/api/event 的监听/取消监听在浏览器里的空实现 */
-function handleEventPlugin(cmd: string): unknown {
-  if (cmd.includes("unregister")) return null;
-  return Math.floor(Math.random() * 1e6);
+/** 浏览器预览中的 IPC 事件，只修改内存，不启动原生服务或隧道。 */
+function handleEventPlugin(cmd: string, args?: Record<string, unknown>): unknown {
+  if (cmd === "plugin:event|listen") {
+    const id = nextListener++;
+    previewListeners.set(id, { event: String(args?.event), handler: Number(args?.handler) });
+    return id;
+  }
+  if (cmd === "plugin:event|unlisten") previewListeners.delete(Number(args?.eventId));
+  return null;
 }
 
 export function setupDevPreview() {

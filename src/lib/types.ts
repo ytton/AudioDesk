@@ -96,6 +96,14 @@ export interface McpSettings {
   accessToken: string;
 }
 
+export interface McpTunnelStatus {
+  phase: "stopped" | "downloading" | "starting" | "running" | "failed";
+  url: string | null;
+  error: string | null;
+  downloadedBytes: number;
+  totalBytes: number | null;
+}
+
 export interface ServiceStatus {
   lifecycle: string;
   healthy: boolean;
