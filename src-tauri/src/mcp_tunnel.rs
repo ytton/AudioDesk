@@ -68,7 +68,7 @@ impl McpTunnelState {
         };
         let shared = self.status.clone();
         let app = app.clone();
-        *task = Some(tokio::spawn(async move {
+        *task = Some(spawn_worker(async move {
             if let Err(error) = run(&app, &shared, generation, bridge, &directory).await {
                 update(&app, &shared, generation, |status| {
                     status.phase = TunnelPhase::Failed;
@@ -105,6 +105,13 @@ impl Drop for McpTunnelState {
     fn drop(&mut self) {
         self.stop_now();
     }
+}
+
+// 同步 IPC 命令运行在没有 Tokio 上下文的 UI 线程；从 Tauri 持有的运行时调度。
+fn spawn_worker(
+    work: impl std::future::Future<Output = ()> + Send + 'static,
+) -> tokio::task::JoinHandle<()> {
+    tauri::async_runtime::handle().inner().spawn(work)
 }
 
 fn update(
@@ -457,6 +464,35 @@ mod tests {
         assert!(aborted.is_finished());
         assert_eq!(state.status().phase as u8, TunnelPhase::Stopped as u8);
         assert!(state.status().url.is_none());
+    }
+
+    #[test]
+    fn plain_command_thread_can_start_and_stop_the_worker() {
+        std::thread::spawn(|| {
+            assert!(tokio::runtime::Handle::try_current().is_err());
+            let state = McpTunnelState::default();
+            let (started_tx, started_rx) = std::sync::mpsc::channel();
+            let (stopped_tx, stopped_rx) = std::sync::mpsc::channel();
+            struct NotifyOnDrop(std::sync::mpsc::Sender<()>);
+            impl Drop for NotifyOnDrop {
+                fn drop(&mut self) {
+                    let _ = self.0.send(());
+                }
+            }
+            *state.task.lock().unwrap() = Some(spawn_worker(async move {
+                let _on_drop = NotifyOnDrop(stopped_tx);
+                tokio::time::sleep(Duration::from_millis(1)).await;
+                started_tx.send(()).unwrap();
+                std::future::pending::<()>().await;
+            }));
+            started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            state.stop_now();
+            stopped_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(state.status().url.is_none());
+            assert!(state.task.lock().unwrap().is_none());
+        })
+        .join()
+        .unwrap();
     }
 
     #[derive(Clone)]
