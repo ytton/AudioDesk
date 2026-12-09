@@ -59,4 +59,13 @@ describe("operation model defaults", () => {
     expect(orderedModelPackages(asr, "missing")).toEqual(orderedModelPackages(asr));
     expect(resolvePageModel([], new Set(), blank, "")).toEqual({ family: undefined, pkg: undefined, changed: false });
   });
+
+  it("prioritizes Stable Audio 3 Small SFX for sfx operation and excludes music-only small packages", () => {
+    const sfx = modelsForOperation("sfx");
+    expect(sfx[0].family).toBe("stable_audio");
+    expect(sfx[0].recommended_package).toBe("stable_audio_3_small_sfx_q8_0");
+    expect(sfx[0].packages.some(pkg => pkg.id.includes("_small_music_"))).toBe(false);
+    expect(sfx[0].packages.some(pkg => pkg.id === "stable_audio_3_small_sfx_q8_0")).toBe(true);
+    expect(sfx.some(family => family.family === "controlfoley")).toBe(true);
+  });
 });

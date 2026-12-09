@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryLabel, families, packageById, supportsAudioTool, supportsMusic, supportsSpeech, taskLabel } from "./catalog";
+import { categoryLabel, families, packageById, supportsAudioTool, supportsMusic, supportsSfx, supportsSpeech, taskLabel } from "./catalog";
 import { parsePrompt, renderPrompt } from "./voicesParse";
 
 describe("catalog", () => {
@@ -32,6 +32,13 @@ describe("catalog", () => {
 
   it("does not expose sound-effect-only models in music creation", () => {
     expect(supportsMusic(families.find(f => f.family === "liveavatar")!)).toBe(false);
+  });
+
+  it("identifies SFX models while excluding avatar video models", () => {
+    expect(supportsSfx(families.find(f => f.family === "stable_audio")!)).toBe(true);
+    expect(supportsSfx(families.find(f => f.family === "controlfoley")!)).toBe(true);
+    expect(supportsSfx(families.find(f => f.family === "midashenglm_gen")!)).toBe(true);
+    expect(supportsSfx(families.find(f => f.family === "liveavatar")!)).toBe(false);
   });
 });
 

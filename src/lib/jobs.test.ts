@@ -118,7 +118,7 @@ vi.mock("./native", async original => {
   } };
 });
 
-import { executeAudio, executeMusic, executeSpeech } from "./jobs";
+import { executeAudio, executeMusic, executeSfx, executeSpeech, replayKind } from "./jobs";
 import { ensureLoaded, unloadAll } from "./engineApi";
 import { retryCommit } from "./results";
 import { families, supportsAudioTool } from "./catalog";
@@ -650,5 +650,65 @@ describe("音色卡试听的音频与转录词配对", () => {
     await expect(executeSpeech(task("card-take-missing", { packageId: f5, text: "new speech", mode: "clone",
       cardTake: { source: "C:\\nope.wav", tone: "平静", promptText: "文本" } }), signal, settings, []))
       .rejects.toThrow("音频不存在或为空");
+  });
+});
+
+describe("sfx execution", () => {
+  it("runs Stable Audio 3 Small SFX via gen task and forwards duration and seed", async () => {
+    const result = await executeSfx(
+      {
+        id: "sfx-door",
+        kind: "sfx",
+        title: "木门推开",
+        createdAt: "2026-12-08",
+        status: "running",
+        snapshot: {
+          packageId: "stable_audio_3_small_sfx_q8_0",
+          prompt: "Wooden door creaking open slowly",
+          duration: "4",
+          seed: "0",
+        },
+      },
+      signal,
+      settings,
+    );
+    expect(result.status).toBe("completed");
+    expect(ensureLoaded).toHaveBeenCalledWith(
+      expect.objectContaining({ family: "stable_audio" }),
+      expect.objectContaining({ id: "stable_audio_3_small_sfx_q8_0" }),
+      settings.paths.modelsRoot,
+      "gen",
+    );
+    expect(state.requests[0]).toMatchObject({
+      model: "stable_audio_3_small_sfx_q8_0",
+      text: "Wooden door creaking open slowly",
+      options: expect.objectContaining({ duration_sec: 4, seed: 0 }),
+    });
+    expect(replayKind({ id: "sfx-door", kind: "sfx", title: "木门推开", createdAt: "2026-12-08", status: "completed", snapshot: {} })).toBe("sfx");
+  });
+
+  it("supports ControlFoley video-conditioned generation without requiring text", async () => {
+    const result = await executeSfx(
+      {
+        id: "sfx-foley",
+        kind: "sfx",
+        title: "视频拟音",
+        createdAt: "2026-12-08",
+        status: "running",
+        snapshot: {
+          packageId: "controlfoley_large_44k_q8_0",
+          prompt: "",
+          videoFile: "C:\\clips\\door.mp4",
+          duration: "6",
+        },
+      },
+      signal,
+      settings,
+    );
+    expect(result.status).toBe("completed");
+    expect(state.requests[0]).toMatchObject({
+      model: "controlfoley_large_44k_q8_0",
+      options: expect.objectContaining({ video_file: "C:/clips/door.mp4", duration_sec: 6 }),
+    });
   });
 });

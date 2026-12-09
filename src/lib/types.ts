@@ -1,11 +1,12 @@
-export type PageId = "speech" | "voicelab" | "voices" | "audio" | "music" | "lora" | "davinci" | "models" | "settings";
+export type PageId = "speech" | "voicelab" | "voices" | "sfx" | "audio" | "music" | "lora" | "davinci" | "models" | "settings";
 export type SpeechMode = "tts" | "clone" | "design";
 export type AudioTool = "asr" | "vc" | "separate" | "enhance" | "align";
-export type ModelOperation = SpeechMode | AudioTool | "music";
+export type ModelOperation = SpeechMode | AudioTool | "music" | "sfx";
 export type TaskKind =
   | "tts"
   | "clone"
   | "design"
+  | "sfx"
   | "asr"
   | "vc"
   | "separate"

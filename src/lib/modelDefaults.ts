@@ -1,5 +1,5 @@
-import { families, recommendedPackage, supportsAudioTool, supportsMusic, supportsSpeech } from "./catalog";
-import { speechPackages } from "./modelOptions";
+import { families, recommendedPackage, supportsAudioTool, supportsMusic, supportsSfx, supportsSpeech } from "./catalog";
+import { sfxPackages, speechPackages } from "./modelOptions";
 import type { ModelFamily, ModelOperation, ModelPackage } from "./types";
 
 export const MODEL_OPERATIONS: { id: ModelOperation; label: string }[] = [
@@ -7,6 +7,7 @@ export const MODEL_OPERATIONS: { id: ModelOperation; label: string }[] = [
   { id: "tts", label: "文字配音" },
   { id: "clone", label: "声音克隆" },
   { id: "design", label: "声音设计" },
+  { id: "sfx", label: "音效创作" },
   { id: "vc", label: "声音转换" },
   { id: "separate", label: "分离" },
   { id: "enhance", label: "增强降噪" },
@@ -14,10 +15,28 @@ export const MODEL_OPERATIONS: { id: ModelOperation; label: string }[] = [
   { id: "music", label: "音乐创作" },
 ];
 
+const SFX_FAMILY_PRIORITY: Record<string, number> = {
+  stable_audio: 0,
+  controlfoley: 1,
+  midashenglm_gen: 2,
+  minimax_h3: 3,
+};
+
 export function modelsForOperation(operation: ModelOperation): ModelFamily[] {
   if (operation === "tts" || operation === "clone" || operation === "design") {
     return families.filter(family => supportsSpeech(family, operation))
       .map(family => ({ ...family, packages: speechPackages(family, operation) })).filter(family => family.packages.length > 0);
+  }
+  if (operation === "sfx") {
+    return families
+      .filter(supportsSfx)
+      .map(family => ({
+        ...family,
+        packages: sfxPackages(family),
+        ...(family.family === "stable_audio" ? { recommended_package: "stable_audio_3_small_sfx_q8_0" } : {}),
+      }))
+      .filter(family => family.packages.length > 0)
+      .sort((a, b) => (SFX_FAMILY_PRIORITY[a.family] ?? 99) - (SFX_FAMILY_PRIORITY[b.family] ?? 99));
   }
   return families.filter(family => family.packages.length > 0 &&
     (operation === "music" ? supportsMusic(family) : supportsAudioTool(family, operation)));

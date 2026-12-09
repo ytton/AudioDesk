@@ -16,4 +16,7 @@ workspace/logs/
 workspace/vendor/
 .vscode/
 .idea/
+.workbuddy/
+artifacts/
+logs/
 nul

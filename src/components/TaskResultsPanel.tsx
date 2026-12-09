@@ -145,7 +145,7 @@ function TaskResultCard({ task, onRetry, onNotice, children, presentation }: Tas
       </p>
       {active && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
         <p className="text-[12px] text-muted-foreground">
-          {task.status === "queued" ? "等待前面的任务完成" : task.status === "cancelling" ? "等待引擎结束当前请求" : task.status === "loading" ? "正在加载所选模型" : task.status === "saving" ? "正在保存结果" : task.kind === "music" && task.textResult ? task.textResult : task.kind === "asr" ? "正在转录音频" : task.kind === "music" || ["tts", "clone", "design"].includes(task.kind) ? "正在生成音频" : "正在处理音频"}
+          {task.status === "queued" ? "等待前面的任务完成" : task.status === "cancelling" ? "等待引擎结束当前请求" : task.status === "loading" ? "正在加载所选模型" : task.status === "saving" ? "正在保存结果" : (task.kind === "music" || task.kind === "sfx") && task.textResult ? task.textResult : task.kind === "asr" ? "正在转录音频" : task.kind === "music" || task.kind === "sfx" || ["tts", "clone", "design"].includes(task.kind) ? "正在生成音频" : "正在处理音频"}
         </p>
         <Button variant="outline" size="sm" disabled={task.status === "cancelling"} onClick={() => queue.requestCancel(task.id)}>
           {task.status === "cancelling" ? "取消中…" : "取消任务"}

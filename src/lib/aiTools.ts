@@ -6,7 +6,7 @@
 import { ensureMonoWav } from "./audioPrep";
 import { families, packageById, recommendedPackage } from "./catalog";
 import { collectInstalledIds } from "./engineApi";
-import { executeAudio, executeMusic, executeScoreTranscription, executeSpeech } from "./jobs";
+import { executeAudio, executeMusic, executeScoreTranscription, executeSfx, executeSpeech } from "./jobs";
 import { modelsForOperation } from "./modelDefaults";
 import { SHEETSAGE2_PACKAGE_ID } from "./musicCover";
 import { AppError, native } from "./native";
@@ -215,10 +215,10 @@ export function aiToolDescriptors(): AiToolDef[] {
     },
     {
       name: "list_models",
-      description: "列出各任务类型（tts/clone/design/music/asr/enhance/separate/vc）可用的模型包及安装状态。",
+      description: "列出各任务类型（tts/clone/design/music/sfx/asr/enhance/separate/vc）可用的模型包及安装状态。",
       inputSchema: {
         type: "object",
-        properties: { operation: { type: "string", description: "可选，只看某一类任务（tts/clone/design/music/asr/enhance/separate/vc）；缺省列出全部" } },
+        properties: { operation: { type: "string", description: "可选，只看某一类任务（tts/clone/design/music/sfx/asr/enhance/separate/vc）；缺省列出全部" } },
         required: [],
       },
     },
@@ -466,6 +466,26 @@ export function aiToolDescriptors(): AiToolDef[] {
       },
     },
     {
+      name: "submit_sfx",
+      description: "提交音效生成（SFX / Foley）任务（如开门、打雷、环境氛围、视频画面拟音）。默认优先使用 Stable Audio 3 Small SFX，若传入 videoFile 并选择 ControlFoley 则可按视频同步拟音。异步任务，返回 taskId 后用 get_task 查询。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", description: "可选，模型家族或包 ID（如 stable_audio_3_small_sfx_q8_0、controlfoley、midashenglm_gen）" },
+          title: { type: "string", description: "可选，音效名称" },
+          prompt: { type: "string", description: "音效描述（建议英文，如 Wooden door creaking open slowly, close-up foley）" },
+          negativePrompt: { type: "string", description: "可选，不希望出现的声音描述" },
+          durationSec: { type: "number", description: "可选，目标时长（秒），缺省建议 5 秒" },
+          steps: { type: "number", description: "可选，推理步数" },
+          guidanceScale: { type: "number", description: "可选，CFG 引导强度" },
+          seed: { type: "number", description: "可选，非负随机种子" },
+          videoFile: { type: "string", description: "可选，ControlFoley 视频条件拟音的本地视频绝对路径" },
+          sourceAudio: { type: "string", description: "可选，参考/重绘输入音频绝对路径（Stable Audio 3 支持）" },
+        },
+        required: [],
+      },
+    },
+    {
       name: "list_loras",
       description: "列出 AudioDesk 本地 LoRA 库中全部可用的 .safetensors 适配器及已配对的 YuE2 AR+NAR 组合（含路径、角色与触发词），可直接传给 submit_music 的 arLora/narLora/lora。",
       inputSchema: { type: "object", properties: {}, required: [] },
@@ -603,6 +623,7 @@ export function toolLabel(name: string): string {
     get_music_generation_guide: "音乐创作指南",
     list_loras: "查看 LoRA",
     submit_music: "音乐生成",
+    submit_sfx: "音效生成",
     transcribe_music_score: "提取乐谱",
     edit_music_score: "乐谱校验编辑",
     submit_transcription: "语音转录",
@@ -620,6 +641,7 @@ const OP_LABELS: Record<string, string> = {
   clone: "声音克隆",
   design: "声音设计",
   music: "音乐创作",
+  sfx: "音效创作",
   asr: "语音转录",
   enhance: "音频增强",
   separate: "音轨分离",
@@ -754,7 +776,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         const settings = await native.getSettings();
         const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
         const ops = str(args.operation) as ModelOperation | "";
-        const list = (ops ? [ops] : ["tts", "clone", "design", "music", "asr", "enhance", "separate", "vc"]) as ModelOperation[];
+        const list = (ops ? [ops] : ["tts", "clone", "design", "music", "sfx", "asr", "enhance", "separate", "vc"]) as ModelOperation[];
         const value = list.flatMap((op) => modelsForOperation(op).map(family => {
           const packages = family.packages.map(pkg => ({
             id: pkg.id,
@@ -1445,6 +1467,70 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             effectiveLyricLines: lyricLines,
             suggestedLyricLines: yue2 && (duration != null || lengthPreset) ? length.suggestedLyricLines : null,
             warnings,
+          },
+        };
+      }
+      case "submit_sfx": {
+        const settings = await native.getSettings();
+        const hit = await resolveOperationModel(settings, "sfx", str(args.model));
+        if (!hit.ok) return hit;
+        const prompt = str(args.prompt);
+        const videoFile = str(args.videoFile);
+        const sourceAudio = str(args.sourceAudio);
+        if (!prompt && !(hit.family.family === "controlfoley" && videoFile)) {
+          return { ok: false, error: "缺少 prompt 参数（或使用 ControlFoley 时提供 videoFile）" };
+        }
+        if (videoFile) {
+          const missing = await ensureFile(videoFile, "参考视频文件");
+          if (missing) return missing;
+        }
+        if (sourceAudio) {
+          const missing = await ensureFile(sourceAudio, "参考音频文件");
+          if (missing) return missing;
+        }
+        const duration = num(args.durationSec) ?? (hit.family.family === "stable_audio" ? 5 : undefined);
+        const seed = num(args.seed);
+        if (seed != null && (!Number.isInteger(seed) || seed < 0)) {
+          return { ok: false, error: "seed 必须是非负整数" };
+        }
+        const steps = num(args.steps);
+        if (steps != null && (!Number.isInteger(steps) || steps < 1)) {
+          return { ok: false, error: "steps 必须是正整数" };
+        }
+        const guidanceScale = num(args.guidanceScale);
+        if (guidanceScale != null && (guidanceScale < 0 || guidanceScale > 20)) {
+          return { ok: false, error: "guidanceScale 必须在 0 到 20 之间" };
+        }
+        const title = str(args.title);
+        const queued = enqueueTask(
+          "sfx",
+          title ? `AI 助手 · ${title}` : "AI 助手 · 音效创作",
+          {
+            title,
+            family: hit.family.family,
+            packageId: hit.pkg.id,
+            precision: hit.pkg.precision,
+            prompt,
+            negativePrompt: str(args.negativePrompt),
+            duration: duration != null ? String(duration) : "",
+            steps: steps != null ? String(steps) : "",
+            guidance: guidanceScale != null ? String(guidanceScale) : "",
+            seed: seed != null ? String(seed) : "",
+            videoFile,
+            sourceAudio,
+          },
+          (task, signal) =>
+            executeSfx(task, signal, settings).then(async (patch) => {
+              await notifyIfHidden("AudioDesk", "音效生成完成");
+              return patch;
+            }),
+        );
+        return {
+          ok: true,
+          value: {
+            ...queued,
+            effectiveModel: hit.family.family,
+            effectivePackage: hit.pkg.id,
           },
         };
       }

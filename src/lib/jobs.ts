@@ -472,6 +472,84 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
   });
 }
 
+export function executeSfx(...args: Parameters<typeof executeSfxJob>) {
+  return withEngineSession(() => executeSfxJob(...args));
+}
+
+async function executeSfxJob(task: AppTask, signal: { cancelled: () => boolean }, settings: Settings): Promise<Partial<AppTask>> {
+  if (signal.cancelled()) return { status: "cancelled" };
+  await ensureEngineReady(signal);
+  const packageId = String(task.snapshot.packageId || "");
+  const { family, pkg } = await requirePackage(packageId, settings.paths.modelsRoot);
+  const snapshotOptions = (task.snapshot.options as Record<string, unknown>) ?? {};
+  const prompt = String(task.snapshot.prompt || "").trim();
+  const videoFile = String(task.snapshot.videoFile || "").trim();
+  const sourceAudio = String(task.snapshot.sourceAudio || "").trim();
+  if (!prompt && !(family.family === "controlfoley" && videoFile)) {
+    throwOp("input", family.family === "controlfoley" ? "请填写音效描述或选择参考视频。" : "请填写音效描述。", "executeSfx");
+  }
+
+  await ensureLoaded(family, pkg, settings.paths.modelsRoot, "gen");
+  if (signal.cancelled()) return { status: "cancelled" };
+
+  const rawSeed = task.snapshot.seed;
+  const seed = rawSeed !== undefined && String(rawSeed).trim() !== "" ? Number(rawSeed) : undefined;
+  const rawDuration = task.snapshot.duration;
+  const duration = rawDuration !== undefined && String(rawDuration).trim() !== "" ? Number(rawDuration) : undefined;
+  const rawSteps = task.snapshot.steps;
+  const steps = rawSteps !== undefined && String(rawSteps).trim() !== "" ? Number(rawSteps) : undefined;
+  const rawGuidance = task.snapshot.guidance;
+  const guidance = rawGuidance !== undefined && String(rawGuidance).trim() !== "" ? Number(rawGuidance) : undefined;
+  const rawNoise = task.snapshot.initNoiseLevel;
+  const initNoiseLevel = rawNoise !== undefined && String(rawNoise).trim() !== "" ? Number(rawNoise) : undefined;
+
+  const body = buildGenericRunBody({
+    model: pkg.id,
+    text: prompt || undefined,
+    audio: sourceAudio ? winToPosix(sourceAudio) : undefined,
+    options: requestOptions(family, {
+      ...snapshotOptions,
+      duration_sec: duration,
+      num_inference_steps: steps,
+      guidance_scale: guidance,
+      negative_prompt: String(task.snapshot.negativePrompt || "").trim() || undefined,
+      sampler_mode: String(task.snapshot.sampler || "").trim() || undefined,
+      seed,
+      video_file: videoFile ? winToPosix(videoFile) : undefined,
+      mask_away_clip: task.snapshot.maskAwayClip === true ? true : undefined,
+      audio_input_kind: sourceAudio ? String(task.snapshot.audioInputKind || "init_audio") : undefined,
+      init_noise_level: sourceAudio ? initNoiseLevel : undefined,
+      return_video: family.family === "minimax_h3" ? false : undefined,
+    }),
+  });
+
+  queue.update(task.id, { textResult: "正在生成音效…" });
+  const json = await enginePost("/v1/tasks/run", body, 900_000);
+  const parsed = parseGenericRun(json, "sfx.wav");
+  if (!parsed.tracks.length) {
+    throwOp("protocol", "音效接口没有返回可保存的音频。", "executeSfx");
+  }
+  const files: OutputFile[] = [
+    ...parsed.tracks.map((t) => ({ name: t.name, base64: t.base64 })),
+    { name: "result.json", text: JSON.stringify(json, null, 2) },
+  ];
+  const saved = await persistOutputs({
+    resultsDir: settings.paths.resultsDir,
+    taskId: task.id,
+    files,
+    primaryAudio: parsed.tracks[0]?.name,
+    manifest: manifestBase(task, settings, {
+      model: pkg.id,
+      family: family.family,
+      precision: pkg.precision,
+      videoFile: videoFile || undefined,
+      sourceAudio: sourceAudio || undefined,
+      result: json,
+    }),
+  });
+  return taskFromSave(saved, { status: "completed", textResult: undefined });
+}
+
 export function executeSpeech(...args: Parameters<typeof executeSpeechJob>) {
   return withEngineSession(() => executeSpeechJob(...args));
 }
@@ -770,9 +848,10 @@ async function executeAudioJob(
   return taskFromSave(saved, { textResult: parsed.text || (parsed.tracks.length ? `已保存 ${parsed.tracks.length} 条音轨` : JSON.stringify(json).slice(0, 500)) });
 }
 
-export function replayKind(task: AppTask): "speech" | "audio" | "music" | "download" | null {
+export function replayKind(task: AppTask): "speech" | "audio" | "music" | "sfx" | "download" | null {
   if (task.kind === "tts" || task.kind === "clone" || task.kind === "design") return "speech";
   if (task.kind === "music") return "music";
+  if (task.kind === "sfx") return "sfx";
   if (["asr", "vc", "separate", "enhance", "align"].includes(task.kind)) return "audio";
   if (task.kind === "download" || task.kind === "engine") return "download";
   return null;

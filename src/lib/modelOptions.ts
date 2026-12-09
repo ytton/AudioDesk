@@ -57,6 +57,12 @@ export function speechPackages(family: ModelFamily, mode: SpeechMode): ModelPack
   return family.packages.filter((pkg) => mode === "clone" ? /_base_/.test(pkg.id) : mode === "design" ? /_voicedesign_/.test(pkg.id) : /_customvoice_/.test(pkg.id));
 }
 
+export function sfxPackages(family: ModelFamily): ModelPackage[] {
+  if (family.family !== "stable_audio") return family.packages;
+  const filtered = family.packages.filter((pkg) => !/_small_music_/.test(pkg.id));
+  return [...filtered].sort((a, b) => Number(/_small_sfx_/.test(b.id)) - Number(/_small_sfx_/.test(a.id)));
+}
+
 export function audioTask(family: ModelFamily, tool: string): string {
   if (tool === "asr") return "asr";
   if (tool === "vc") return family.tasks.find((t) => ["vc", "svc", "voice_conversion"].includes(t)) || "vc";

@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Boxes, Clapperboard, Cpu, Layers, ListChecks, Music2, Settings2, SlidersHorizontal, Speech, UsersRound } from "lucide-react";
+import { AudioLines, Boxes, Clapperboard, Cpu, Layers, ListChecks, Music2, Settings2, SlidersHorizontal, Speech, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AIChatPanel } from "@/components/AIChatPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -16,7 +16,7 @@ import { packageById } from "@/lib/catalog";
 import { unloadAll } from "@/lib/engineApi";
 import { isUnderDir, sameEnginePath } from "@/lib/engineUpdate";
 import { beginOperation, reportFault } from "@/lib/faults";
-import { executeAudio, executeMusic, executeSpeech, replayKind } from "@/lib/jobs";
+import { executeAudio, executeMusic, executeSfx, executeSpeech, replayKind } from "@/lib/jobs";
 import { VOICES_CHANGED_EVENT } from "@/lib/aiTools";
 import { enqueueModelDownload } from "@/lib/modelDownloads";
 import { newCardTake, normalizeVoiceLanguage } from "@/lib/voiceCard";
@@ -44,6 +44,7 @@ import { LoraPage, type MusicLoraSeed } from "@/pages/LoraPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { MusicPage } from "@/pages/MusicPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { SfxPage } from "@/pages/SfxPage";
 import { SpeechPage } from "@/pages/SpeechPage";
 import { VoicesPage } from "@/pages/VoicesPage";
 
@@ -51,6 +52,7 @@ const NAV: { id: PageId; label: string; icon: typeof Speech }[] = [
   { id: "speech", label: "语音创作", icon: Speech },
   { id: "voicelab", label: "音色制作", icon: Layers },
   { id: "voices", label: "音色库", icon: UsersRound },
+  { id: "sfx", label: "音效创作", icon: AudioLines },
   { id: "audio", label: "音频处理", icon: SlidersHorizontal },
   { id: "music", label: "音乐创作", icon: Music2 },
   { id: "lora", label: "LoRA 训练", icon: Cpu },
@@ -62,6 +64,7 @@ const TITLES: Record<PageId, [string, string]> = {
   speech: ["语音创作", "用内置、角色卡或声音设计让文字开口"],
   voicelab: ["音色制作", "角色声音工作室 · 同一角色支持多国语种与多段语气"],
   voices: ["音色库", "角色声音卡档案 · 按语种与语气统一管理"],
+  sfx: ["音效创作", "生成开门、打雷、环境氛围与视频拟音音效"],
   audio: ["音频处理", "转录、转换与修复你的音频"],
   music: ["音乐创作", "用描述与歌词创作音乐"],
   lora: ["LoRA 训练", "数据集自动打标 · 零 Python 原生联合训练 YuE2 LoRA · 管理本地适配器库"],
@@ -387,6 +390,9 @@ export default function App() {
     } else if (kind === "music") {
       setReuse({ page: "music", snapshot: task.snapshot });
       setPage("music");
+    } else if (kind === "sfx") {
+      setReuse({ page: "sfx", snapshot: task.snapshot });
+      setPage("sfx");
     }
   }
 
@@ -404,6 +410,8 @@ export default function App() {
           return patch;
         }),
       );
+    } else if (kind === "sfx") {
+      queue.enqueue("sfx", title, task.snapshot, (next, signal) => executeSfx(next, signal, settings));
     } else if (kind === "audio") {
       queue.enqueue(task.kind, title, task.snapshot, (next, signal) => executeAudio(next, signal, settings, voices));
     }
@@ -515,6 +523,17 @@ export default function App() {
             const voice = voices.find((item) => item.id === id);
             setNotice(`已选用角色音色「${voice?.displayName || id}」，可按语种与语气克隆`);
           }}
+        />
+      );
+    if (page === "sfx")
+      return (
+        <SfxPage
+          settings={settings}
+          onNotice={setNotice}
+          onNeedModel={setMissingModelId}
+          onRetry={retryTask}
+          reuse={reuse}
+          onReuseConsumed={() => setReuse(null)}
         />
       );
     if (page === "audio")

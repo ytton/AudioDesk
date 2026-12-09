@@ -614,5 +614,27 @@ Z|
       narLora: "C:\\models\\LoRAs\\rock\\rock_nar.safetensors",
       narLoraScale: "1",
     });
+
+    state.installed.add("stable_audio_3_small_sfx_q8_0");
+    const sfxRes = await executeAiTool("submit_sfx", {
+      title: "打雷音效",
+      prompt: "Loud thunderclap with heavy rain",
+      durationSec: 6,
+      seed: 12,
+    });
+    expect(sfxRes.ok).toBe(true);
+    expect(sfxRes.value).toMatchObject({
+      effectiveModel: "stable_audio",
+      effectivePackage: "stable_audio_3_small_sfx_q8_0",
+    });
+    expect(state.enqueued[state.enqueued.length - 1]).toMatchObject({
+      kind: "sfx",
+      snapshot: expect.objectContaining({
+        packageId: "stable_audio_3_small_sfx_q8_0",
+        prompt: "Loud thunderclap with heavy rain",
+        duration: "6",
+        seed: "12",
+      }),
+    });
   });
 });

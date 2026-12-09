@@ -133,6 +133,12 @@ export function supportsMusic(family: ModelFamily): boolean {
   );
 }
 
+export function supportsSfx(family: ModelFamily): boolean {
+  if (family.family === "liveavatar") return false;
+  const tasks = tasksOf(family);
+  return tasks.includes("sfx") || family.family === "midashenglm_gen";
+}
+
 export function visibleRequestParams(family: ModelFamily): typeof family.options.request {
   const hide = new Set(["phonemes", "exec_plan"]);
   return family.options.request.filter((o) => !hide.has(o.name));

@@ -4,7 +4,7 @@ import type { AppTask, AudioTool, SpeechMode, TaskKind, TaskStatus } from "./typ
 
 // 结果面板的作用域。语音页的三个模式各自独立，互不串合：
 // 「文字配音」的结果不应该出现在「音色卡」的试听列表里，反之亦然。
-export type ResultScope = SpeechMode | "music" | AudioTool | "davinci";
+export type ResultScope = SpeechMode | "music" | "sfx" | AudioTool | "davinci";
 
 /** 每个 scope 收录哪些任务类型。 */
 export function scopeKinds(scope: ResultScope): TaskKind[] {
@@ -32,7 +32,7 @@ export function taskStatusLabel(status: TaskStatus) {
 
 export function taskResultSummary(task: AppTask) {
   if (["tts", "clone", "design"].includes(task.kind)) return String(task.snapshot.text || "");
-  if (task.kind === "music") return String(task.snapshot.prompt || "");
+  if (task.kind === "music" || task.kind === "sfx") return String(task.snapshot.prompt || "");
   // 达芬奇任务标题已含片段名，摘要省略避免重复
   if (task.kind === "davinci") return "";
   return String(task.snapshot.file || "").split(/[\\/]/).pop() || "";
