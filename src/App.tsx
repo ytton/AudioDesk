@@ -12,7 +12,7 @@ import { loadHistory, saveHistory } from "@/lib/db";
 import { stopAudio } from "@/lib/audioPlayback";
 import { packageById } from "@/lib/catalog";
 import { unloadAll } from "@/lib/engineApi";
-import { isUnderDir, sameEnginePath } from "@/lib/engineUpdate";
+import { enqueueEngineInstall, SETTINGS_CHANGED_EVENT } from "@/lib/engineInstall";
 import { beginOperation, reportFault } from "@/lib/faults";
 import { executeAudio, executeMusic, executeSfx, executeSpeech, replayKind } from "@/lib/jobs";
 import { VOICES_CHANGED_EVENT } from "@/lib/aiTools";
@@ -333,11 +333,20 @@ export default function App() {
     const onVoicesChanged = () => {
       void refreshVoices();
     };
+    const onSettingsChanged = () => {
+      void native.getSettings().then(async (latest) => {
+        setSettings(latest);
+        setProbe(latest.engine.activeVersionDir ? await native.probe(latest.engine.activeVersionDir).catch(() => null) : null);
+        await refreshStatus();
+      }).catch(() => undefined);
+    };
     window.addEventListener(VOICES_CHANGED_EVENT, onVoicesChanged);
+    window.addEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
     const timer = window.setInterval(() => void refreshStatus().catch(() => undefined), 4000);
     return () => {
       window.removeEventListener("model-release-warning", onReleaseWarning);
       window.removeEventListener(VOICES_CHANGED_EVENT, onVoicesChanged);
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
       unsubs.forEach((u) => u());
       window.clearInterval(timer);
     };
@@ -613,47 +622,22 @@ export default function App() {
         onRestart={() => void native.restartService().then(setStatus).catch(handleOp)}
         onCheckUpdate={() => setNotice("已检查 GitHub 正式版")}
         onDownloadEngine={(url, dest) => {
-          queue.enqueue(
-            "engine",
-            "更新引擎",
-            { url, dest },
-            async (_task, signal) => {
-              setEngineDownloading(true);
-              try {
-                const cur = await native.getSettings();
-                const oldActive = cur.engine.activeVersionDir;
-                const replacingActive = sameEnginePath(oldActive, dest);
-                if (replacingActive) {
-                  const st = await native.serviceStatus();
-                  if (st.pid) await native.stopService();
-                }
-                const p = await native.downloadEngine(url, dest);
-                if (signal.cancelled()) return { status: "cancelled" };
-                const probe = await native.activateEngine(dest, false);
-                setProbe(probe);
-                setSettings(await native.getSettings());
+          try {
+            enqueueEngineInstall({
+              url,
+              dest,
+              label: "更新引擎",
+              onDownloadingChange: setEngineDownloading,
+              onComplete: async ({ probe: nextProbe, settings: nextSettings, note }) => {
+                setProbe(nextProbe);
+                setSettings(nextSettings);
                 await refreshStatus();
-                let note = `已更新到 ${probe.version || probe.path}`;
-                if (!replacingActive && oldActive) {
-                  if (isUnderDir(cur.engine.installRoot, oldActive)) {
-                    try {
-                      await native.deleteEngine(oldActive);
-                      note += "，旧版本目录已删除";
-                    } catch {
-                      // 旧目录删除失败时保留，可在列表中手动删除
-                    }
-                  } else {
-                    note += "；原目录在安装目录之外，未自动删除";
-                  }
-                }
                 setNotice(note);
-                return { resultDir: p.path };
-              } finally {
-                setEngineDownloading(false);
-              }
-            },
-            { onCancel: () => void native.cancelEngineDownload() },
-          );
+              },
+            });
+          } catch (err) {
+            handleOp(err);
+          }
         }}
         onDeleteEngine={async (dir) => {
           try {

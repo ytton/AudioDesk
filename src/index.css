@@ -269,7 +269,10 @@ select:focus {
 
 /* 语音创作工作室（与音乐创作页保持一致的轻盈工作台体系） */
 .ad-speech-work {
-  grid-template-columns: minmax(480px, 1.15fr) minmax(300px, 0.85fr);
+  grid-template-columns: minmax(340px, 1.12fr) minmax(260px, 0.88fr);
+}
+.ad-audio-work {
+  grid-template-columns: minmax(340px, 1.05fr) minmax(260px, 0.95fr);
 }
 .ad-speech-studio {
   background: #f8fafc;
@@ -1536,7 +1539,7 @@ select:focus {
 
 /* 音乐创作：简易 / 翻唱工作流 */
 .ad-music-work {
-  grid-template-columns: minmax(480px, 1.14fr) minmax(300px, 0.86fr);
+  grid-template-columns: minmax(340px, 1.12fr) minmax(260px, 0.88fr);
 }
 .ad-music-studio {
   background: #f8fafc;

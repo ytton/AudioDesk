@@ -19,6 +19,13 @@ const state = vi.hoisted(() => ({
   installed: new Set<string>(),
   exported: [] as { id: string; dest: string }[],
   textFiles: new Map<string, string>(),
+  modelDefaults: {} as Record<string, string>,
+  engineInstallRoot: "C:\\engines",
+  activeVersionDir: "C:\\engines\\v0.9.2",
+  engineBackend: "cuda",
+  probeVersion: "v0.9.2",
+  latestTag: "v0.9.2",
+  serviceRunning: true,
 }));
 
 vi.mock("./queue", () => ({
@@ -36,20 +43,128 @@ vi.mock("./queue", () => ({
 
 vi.mock("./engineApi", () => ({
   collectInstalledIds: async () => new Set(state.installed),
+  unloadAll: vi.fn(async () => {}),
 }));
 
 vi.mock("./native", () => ({
-  AppError: class AppError extends Error {},
+  AppError: class AppError extends Error {
+    constructor(input: string | { message: string }) {
+      super(typeof input === "string" ? input : input.message);
+    }
+  },
+  onEvent: vi.fn(async () => () => {}),
   native: {
     getAppInfo: async () => ({ paths: { cacheDir: "C:\\cache" } }),
     ensureDir: async () => {},
     removePath: async () => {},
     getSettings: async () => ({
       paths: { modelsRoot: "C:\\models", resultsDir: "C:\\results", voiceDir: "C:\\voices" },
-      engine: { activeVersionDir: "C:\\engines\\v1" },
-      modelDefaults: {},
+      engine: { installRoot: state.engineInstallRoot, activeVersionDir: state.activeVersionDir, backend: state.engineBackend },
+      modelDefaults: { ...state.modelDefaults },
     }),
-    serviceStatus: async () => ({ lifecycle: "ready", healthy: true, backend: "cuda", version: "0.9.2", loadedModels: 1 }),
+    saveSettings: vi.fn(async (next: { modelDefaults?: Record<string, string> }) => {
+      state.modelDefaults = { ...(next.modelDefaults ?? {}) };
+      return next;
+    }),
+    serviceStatus: async () => ({
+      lifecycle: state.serviceRunning ? "ready" : "stopped",
+      healthy: state.serviceRunning,
+      pid: state.serviceRunning ? 4321 : null,
+      host: "127.0.0.1",
+      port: 18080,
+      backend: "cuda",
+      version: state.probeVersion,
+      loadedModels: state.serviceRunning ? 1 : 0,
+      lastError: null,
+    }),
+    hardware: async () => ({
+      os: "windows",
+      arch: "x86_64",
+      cpu: "Mock CPU",
+      cpuCores: 16,
+      memoryBytes: 32 * 1024 ** 3,
+      gpus: [{ name: "NVIDIA RTX", vendor: "NVIDIA", vramBytes: 16 * 1024 ** 3 }],
+      recommendedBackend: "cuda",
+      recommendedAssetHint: "cuda",
+      cudaDriver: "12.4",
+    }),
+    probe: vi.fn(async (dir: string) => ({
+      path: dir,
+      serverExe: `${dir}\\audiocpp_server.exe`,
+      version: state.probeVersion,
+      hasUiManagement: true,
+      hasModelManagerCli: true,
+      hasModelSpecs: true,
+      helpExcerpt: "",
+    })),
+    listLocalEngines: vi.fn(async () => [
+      {
+        path: state.activeVersionDir,
+        serverExe: `${state.activeVersionDir}\\audiocpp_server.exe`,
+        version: state.probeVersion,
+        hasUiManagement: true,
+        hasModelManagerCli: true,
+        hasModelSpecs: true,
+        helpExcerpt: "",
+      },
+    ]),
+    checkUpdate: vi.fn(async () => ({
+      tag: state.latestTag,
+      name: `audio.cpp ${state.latestTag}`,
+      publishedAt: "2026-12-01T00:00:00Z",
+      prerelease: false,
+      assets: [
+        { name: `audiocpp-windows-x64-cuda-${state.latestTag}.zip`, url: `https://example.com/${state.latestTag}/cuda.zip`, size: 120_000_000, platform: "windows", arch: "x64", variant: "cuda" },
+      ],
+    })),
+    listReleases: vi.fn(async () => [
+      {
+        tag: state.latestTag,
+        name: `audio.cpp ${state.latestTag}`,
+        publishedAt: "2026-12-01T00:00:00Z",
+        prerelease: false,
+        assets: [
+          { name: `audiocpp-windows-x64-cuda-${state.latestTag}.zip`, url: `https://example.com/${state.latestTag}/cuda.zip`, size: 120_000_000, platform: "windows", arch: "x64", variant: "cuda" },
+        ],
+      },
+    ]),
+    recommendAsset: vi.fn(async (release: { assets: { variant: string; name: string; url: string; size: number }[] }, backend: string) =>
+      release.assets.find((a) => a.variant === backend) ?? release.assets[0] ?? null),
+    downloadEngine: vi.fn(async (_url: string, dest: string) => ({
+      path: dest,
+      serverExe: `${dest}\\audiocpp_server.exe`,
+      version: state.latestTag,
+      hasUiManagement: true,
+      hasModelManagerCli: true,
+      hasModelSpecs: true,
+      helpExcerpt: "",
+    })),
+    cancelEngineDownload: vi.fn(async () => {}),
+    activateEngine: vi.fn(async (dir: string) => {
+      state.activeVersionDir = dir;
+      return {
+        path: dir,
+        serverExe: `${dir}\\audiocpp_server.exe`,
+        version: state.probeVersion,
+        hasUiManagement: true,
+        hasModelManagerCli: true,
+        hasModelSpecs: true,
+        helpExcerpt: "",
+      };
+    }),
+    deleteEngine: vi.fn(async () => {}),
+    startService: vi.fn(async () => {
+      state.serviceRunning = true;
+      return { lifecycle: "ready", healthy: true, pid: 5432, host: "127.0.0.1", port: 18080, backend: "cuda", version: state.probeVersion, loadedModels: 0, lastError: null };
+    }),
+    stopService: vi.fn(async () => {
+      state.serviceRunning = false;
+      return { lifecycle: "stopped", healthy: false, pid: null, host: "127.0.0.1", port: 18080, backend: "cuda", version: state.probeVersion, loadedModels: 0, lastError: null };
+    }),
+    restartService: vi.fn(async () => {
+      state.serviceRunning = true;
+      return { lifecycle: "ready", healthy: true, pid: 6543, host: "127.0.0.1", port: 18080, backend: "cuda", version: state.probeVersion, loadedModels: 0, lastError: null };
+    }),
     listVoices: async () => ({ voices: state.voices, warning: null }),
     fileSize: async (path: string) => state.files.get(path) ?? (state.textFiles.has(path) ? state.textFiles.get(path)!.length : null),
     readText: async (path: string) => {
@@ -192,6 +307,13 @@ beforeEach(() => {
   state.enqueued = [];
   state.tasks = [];
   state.installed = new Set<string>();
+  state.modelDefaults = {};
+  state.engineInstallRoot = "C:\\engines";
+  state.activeVersionDir = "C:\\engines\\v0.9.2";
+  state.engineBackend = "cuda";
+  state.probeVersion = "v0.9.2";
+  state.latestTag = "v0.9.2";
+  state.serviceRunning = true;
 });
 
 describe("aiToolDescriptors", () => {
@@ -592,5 +714,188 @@ Z|
         seed: "12",
       }),
     });
+  });
+
+  it("download_model 支持按 packageId/family 入队下载，已安装时直接返回 completed，并在 get_task 暴露下载进度", async () => {
+    const queued = await executeAiTool("download_model", { model: "stable_audio_3_small_sfx_q8_0" });
+    expect(queued.ok).toBe(true);
+    expect(queued.value).toMatchObject({
+      alreadyInstalled: false,
+      packageId: "stable_audio_3_small_sfx_q8_0",
+      family: "stable_audio",
+      status: "queued",
+    });
+    expect(state.enqueued[state.enqueued.length - 1]).toMatchObject({
+      kind: "download",
+      snapshot: expect.objectContaining({ packageId: "stable_audio_3_small_sfx_q8_0" }),
+    });
+
+    const byFamily = await executeAiTool("download_model", { model: "controlfoley" });
+    expect(byFamily.ok).toBe(true);
+    expect(byFamily.value).toMatchObject({
+      alreadyInstalled: false,
+      family: "controlfoley",
+      packageId: "controlfoley_large_44k_q8_0",
+    });
+
+    state.installed.add("stable_audio_3_small_sfx_q8_0");
+    const already = await executeAiTool("download_model", { model: "stable_audio_3_small_sfx_q8_0" });
+    expect(already.ok).toBe(true);
+    expect(already.value).toMatchObject({
+      alreadyInstalled: true,
+      status: "completed",
+      packageId: "stable_audio_3_small_sfx_q8_0",
+    });
+
+    state.tasks.push({
+      id: "dl-1",
+      kind: "download",
+      title: "下载 Stable Audio 3 Small SFX",
+      status: "running",
+      createdAt: "",
+      snapshot: {},
+      downloadMessage: "正在下载 stable-audio-3-small-sfx-q8_0.gguf",
+      downloadPercent: 42.5,
+    });
+    const polled = await executeAiTool("get_task", { taskId: "dl-1" });
+    expect(polled.ok).toBe(true);
+    expect(polled.value).toMatchObject({
+      downloadMessage: "正在下载 stable-audio-3-small-sfx-q8_0.gguf",
+      downloadPercent: 42.5,
+    });
+  });
+
+  it("get_engine_status 支持查看本地引擎详情并在 checkUpdate=true 时检查 GitHub 更新", async () => {
+    state.latestTag = "v0.9.5";
+    const res = await executeAiTool("get_engine_status", { checkUpdate: true });
+    expect(res.ok).toBe(true);
+    expect(res.value).toMatchObject({
+      installed: true,
+      activeVersionDir: "C:\\engines\\v0.9.2",
+      hardware: { recommendedBackend: "cuda" },
+      localEngines: [
+        expect.objectContaining({ path: "C:\\engines\\v0.9.2", active: true }),
+      ],
+      latestRelease: {
+        tag: "v0.9.5",
+        backend: "cuda",
+        upToDate: false,
+        recommendedAsset: expect.objectContaining({
+          url: "https://example.com/v0.9.5/cuda.zip",
+          variant: "cuda",
+        }),
+      },
+    });
+  });
+
+  it("update_engine 同版本默认跳过下载，发现新版时入队，存在活跃任务时拒绝并发更新", async () => {
+    const upToDate = await executeAiTool("update_engine", {});
+    expect(upToDate.ok).toBe(true);
+    expect(upToDate.value).toMatchObject({ upToDate: true, status: "completed", tag: "v0.9.2" });
+
+    state.latestTag = "v0.9.5";
+    const queued = await executeAiTool("update_engine", {});
+    expect(queued.ok).toBe(true);
+    expect(queued.value).toMatchObject({
+      upToDate: false,
+      tag: "v0.9.5",
+      backend: "cuda",
+      destDir: "C:\\engines\\v0.9.5-cuda",
+      status: "queued",
+    });
+    expect(state.enqueued[state.enqueued.length - 1]).toMatchObject({
+      kind: "engine",
+      snapshot: {
+        url: "https://example.com/v0.9.5/cuda.zip",
+        dest: "C:\\engines\\v0.9.5-cuda",
+      },
+    });
+
+    state.tasks.push({
+      id: "busy-tts",
+      kind: "tts",
+      title: "正在生成语音",
+      status: "running",
+      createdAt: "",
+      snapshot: {},
+    });
+    const blocked = await executeAiTool("update_engine", {});
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toContain("正在进行");
+  });
+
+  it("manage_engine 支持启停服务、释放显存、切换与删除引擎目录，并在有活跃任务时禁止切换", async () => {
+    const stopped = await executeAiTool("manage_engine", { action: "stop_service" });
+    expect(stopped.ok).toBe(true);
+    expect(stopped.value).toMatchObject({ action: "stop_service", service: { healthy: false } });
+
+    const started = await executeAiTool("manage_engine", { action: "start_service" });
+    expect(started.ok).toBe(true);
+    expect(started.value).toMatchObject({ action: "start_service", service: { healthy: true } });
+
+    const restarted = await executeAiTool("manage_engine", { action: "restart_service" });
+    expect(restarted.ok).toBe(true);
+    expect(restarted.value).toMatchObject({ action: "restart_service", service: { healthy: true } });
+
+    const unloaded = await executeAiTool("manage_engine", { action: "unload_models" });
+    expect(unloaded.ok).toBe(true);
+    expect(unloaded.value).toMatchObject({ action: "unload_models", unloaded: true });
+
+    const switched = await executeAiTool("manage_engine", { action: "switch_version", dir: "C:\\engines\\v0.9.5" });
+    expect(switched.ok).toBe(true);
+    expect(switched.value).toMatchObject({ action: "switch_version", activeVersionDir: "C:\\engines\\v0.9.5" });
+
+    state.tasks.push({ id: "running-1", kind: "music", title: "生成中", status: "running", createdAt: "", snapshot: {} });
+    const blocked = await executeAiTool("manage_engine", { action: "switch_version", dir: "C:\\engines\\v0.9.2" });
+    expect(blocked.ok).toBe(false);
+    expect(blocked.error).toContain("再切换引擎");
+  });
+
+  it("get_default_models 与 set_default_model 支持读取、按 packageId/family 设置及恢复自动选择", async () => {
+    const setExact = await executeAiTool("set_default_model", {
+      operation: "sfx",
+      model: "stable_audio_3_small_sfx_q8_0",
+    });
+    expect(setExact.ok).toBe(true);
+    expect(setExact.value).toMatchObject({
+      operation: "sfx",
+      defaultPackageId: "stable_audio_3_small_sfx_q8_0",
+      mode: "pinned",
+      installed: false,
+    });
+    expect(state.modelDefaults.sfx).toBe("stable_audio_3_small_sfx_q8_0");
+
+    state.installed.add(yue2Pkg.id);
+    const setFamily = await executeAiTool("set_default_model", {
+      operation: "music",
+      model: "yue2",
+    });
+    expect(setFamily.ok).toBe(true);
+    expect(setFamily.value).toMatchObject({
+      operation: "music",
+      family: "yue2",
+      defaultPackageId: yue2Pkg.id,
+      mode: "pinned",
+      installed: true,
+    });
+
+    const fetched = await executeAiTool("get_default_models", { operation: "sfx" });
+    expect(fetched.ok).toBe(true);
+    expect(fetched.value).toEqual([
+      expect.objectContaining({
+        operation: "sfx",
+        defaultPackageId: "stable_audio_3_small_sfx_q8_0",
+        mode: "pinned",
+        configuredInstalled: false,
+      }),
+    ]);
+
+    const invalid = await executeAiTool("set_default_model", { operation: "sfx", model: "nonexistent_pkg" });
+    expect(invalid.ok).toBe(false);
+
+    const reset = await executeAiTool("set_default_model", { operation: "sfx", reset: true });
+    expect(reset.ok).toBe(true);
+    expect(reset.value).toMatchObject({ operation: "sfx", defaultPackageId: null, mode: "auto" });
+    expect(state.modelDefaults.sfx).toBe("");
   });
 });

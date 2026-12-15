@@ -24,7 +24,10 @@ const SUPPORTED_PROTOCOL_VERSIONS: [&str; 3] = ["2024-11-05", "2025-03-26", "202
 /// 前端桥接超时：工具列表/调用通常毫秒级，留足余量应对首次模型目录扫描
 const BRIDGE_TIMEOUT: Duration = Duration::from_secs(60);
 const YUE2_GUIDE_URI: &str = "audiodesk://guides/yue2";
-const SERVER_INSTRUCTIONS: &str = r#"AudioDesk 是本机音频创作服务。提交任务前先调用 app_status 和 list_models。
+const SERVER_INSTRUCTIONS: &str = r#"AudioDesk 是本机音频创作服务。提交任务前先调用 app_status（或 get_engine_status）和 list_models：
+- 若 audio.cpp 引擎尚未安装或服务未启动，可依次调用 get_engine_status(checkUpdate=true) → update_engine（配合 get_task 轮询完成）→ manage_engine(action="start_service") 全自动部署与控制；
+- 若所需模型尚未下载，可直接调用 download_model（传 packageId 或 family）在后台自动下载并用 get_task 轮询进度，无需用户手动点界面；
+- 若需要读取或更改设置页默认模型，可调用 get_default_models / set_default_model。
 音色库以「角色声音卡」管理，同一角色可同时拥有多国语种（如 zh/ja/en/ko）与多段语气（如 平静/温柔/生气）。
 可用 list_voices 查看角色卡及各语种/语气段；用 add_voice 添加单段音频或 .adv 音色包；用 save_voice_card 新建或给已有角色追加多语种/多语气录音；用 update_voice（含原地编辑 updateTake、切代表段 promoteTake、删段 removeTake）/ delete_voice / export_voice_card（导出 .adv 音色包）维护与分享音色库。
 需要凭空设计新声音时，调用 submit_voice_design（传 voiceDescription 与 text，可选 saveAsVoice 生成完自动入库）；需要用内置音色配音时调用 submit_tts。
@@ -33,7 +36,7 @@ const SERVER_INSTRUCTIONS: &str = r#"AudioDesk 是本机音频创作服务。提
 YuE2 的风格描述应包含语言、主流派、情绪、主唱、主要乐器、BPM/速度和制作风格；歌词使用 [Intro]/[Verse]/[Pre-Chorus]/[Chorus]/[Bridge]/[Outro] 等段落标签。
 YuE2 进阶工作流：纯音乐传 instrumental=true 时默认自动执行两阶段「先规划 ABC → Vocal 音符移至 Ins → 再渲染」抑制假人声；需精修和声/曲式时可先传 stopAfter="abc" 出谱，用 edit_music_score 校验/去和弦/移轨/比对不变量后再传 abc 重渲染；音频翻唱/器乐翻奏可用 transcribe_music_score（SheetSage2）或 submit_music(sourceAudio=..., keepHarmony=false)；如需挂载自定义风格/音色 LoRA，先调 list_loras 查询本地 .safetensors，再传给 submit_music 的 arLora/narLora 与强度。
 YuE2 不支持精确 durationSec，时长主要由歌词结构和有效歌词行数决定；一分钟左右通常从 12-16 行有效歌词开始尝试。
-submit_* 与 transcribe_music_score 返回 taskId 后必须用 get_task 轮询，直到 completed、failed 或 cancelled。不要把 queued 当作生成完成。"#;
+download_model、submit_* 与 transcribe_music_score 返回 taskId 后必须用 get_task 轮询，直到 completed、failed 或 cancelled。不要把 queued 当作生成完成。"#;
 const YUE2_GUIDE: &str = r#"# AudioDesk YuE2 音乐创作与编曲指南
 
 ## 推荐流程

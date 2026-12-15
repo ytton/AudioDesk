@@ -4,15 +4,18 @@
  * 保证外部 agent 提交的任务与界面手动提交的任务进同一个队列、同一份历史。
  */
 import { ensureMonoWav } from "./audioPrep";
-import { families, packageById, recommendedPackage } from "./catalog";
-import { collectInstalledIds } from "./engineApi";
+import { bundledPackageSize, families, packageById, packageLocalDir, recommendedPackage } from "./catalog";
+import { collectInstalledIds, unloadAll } from "./engineApi";
+import { enqueueEngineInstall, hasActiveQueueTasks, notifySettingsChanged } from "./engineInstall";
+import { engineVersionKey, pickEngineUpdateDest, sameEnginePath } from "./engineUpdate";
 import { executeAudio, executeMusic, executeScoreTranscription, executeSfx, executeSpeech } from "./jobs";
-import { modelsForOperation } from "./modelDefaults";
+import { MODEL_OPERATIONS, modelsForOperation, operationPackage } from "./modelDefaults";
+import { enqueueModelDownload } from "./modelDownloads";
 import { SHEETSAGE2_PACKAGE_ID } from "./musicCover";
 import { AppError, native } from "./native";
 import { notifyIfHidden, queue } from "./queue";
 import { createPending } from "./results";
-import type { ModelFamily, ModelOperation, ModelPackage, Settings, VoiceEntry } from "./types";
+import type { ModelFamily, ModelOperation, ModelPackage, ServiceStatus, Settings, VoiceEntry } from "./types";
 import {
   formatTakeLabel,
   normalizeVoiceLanguage,
@@ -214,11 +217,93 @@ export function aiToolDescriptors(): AiToolDef[] {
     },
     {
       name: "list_models",
-      description: "列出各任务类型（tts/clone/design/music/sfx/asr/enhance/separate/vc）可用的模型包及安装状态。",
+      description: "列出各任务类型（tts/clone/design/music/sfx/asr/enhance/separate/vc）可用的模型包、大小及安装状态；未安装的可直接调用 download_model 下载。",
       inputSchema: {
         type: "object",
         properties: { operation: { type: "string", description: "可选，只看某一类任务（tts/clone/design/music/sfx/asr/enhance/separate/vc）；缺省列出全部" } },
         required: [],
+      },
+    },
+    {
+      name: "download_model",
+      description: "自动下载并安装缺失的 AudioDesk 模型包（传模型包 packageId 或模型家族 family）。若已完整安装则直接返回已安装状态；下载异步入队，返回 taskId 后用 get_task 轮询 downloadPercent 与 status 直到 completed。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          model: { type: "string", description: "模型包 ID（如 stable_audio_3_small_sfx_q8_0、qwen3_asr_1_7b_q8_0）或模型家族 ID（如 yue2、stable_audio；自动取推荐量化包）" },
+          resume: { type: "boolean", description: "可选，是否优先断点续传（默认 false）" },
+        },
+        required: ["model"],
+      },
+    },
+    {
+      name: "get_engine_status",
+      description: "查询 audio.cpp 引擎安装状态、本地版本目录列表、硬件推荐后端与服务运行状态；可选检查 GitHub 最新正式版及推荐下载资产包，便于无界面自动部署或升级引擎。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          checkUpdate: { type: "boolean", description: "可选，是否联网查询 GitHub 最新正式版及适配当前硬件的资产包（默认 false）" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "update_engine",
+      description: "从 GitHub 检查并下载安装或更新 audio.cpp 引擎，完成后自动激活为当前引擎（覆盖当前版本会自动停服并切换）。异步入队执行，返回 taskId 后用 get_task 轮询直到 completed。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          tag: { type: "string", description: "可选，指定安装某 GitHub Release 标签；缺省自动检查最新正式版" },
+          backend: { type: "string", description: "可选，覆盖硬件推荐后端（如 cuda/cpu/vulkan/rocm）" },
+          url: { type: "string", description: "可选，直接指定引擎压缩包或安装包的下载地址" },
+          destDir: { type: "string", description: "可选，配合 url 或版本指定目标安装目录（缺省按 installRoot 自动分配）" },
+          force: { type: "boolean", description: "可选，即使当前已激活同版本也强制重新下载覆盖（默认 false）" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "manage_engine",
+      description: "控制 audio.cpp 引擎服务与本地版本：启动/停止/重启服务、释放已加载模型显存、切换或绑定本地引擎目录、删除旧版目录。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["start_service", "stop_service", "restart_service", "unload_models", "switch_version", "delete_version"],
+            description: "操作类型：start_service 启动服务；stop_service 停止服务；restart_service 重启服务；unload_models 释放已加载模型；switch_version 切换或绑定引擎目录；delete_version 删除本地旧引擎目录",
+          },
+          dir: { type: "string", description: "引擎目录绝对路径（switch_version 与 delete_version 时必填）" },
+        },
+        required: ["action"],
+      },
+    },
+    {
+      name: "get_default_models",
+      description: "查看设置页「默认模型」配置：按任务类型（asr/tts/clone/design/sfx/vc/separate/enhance/align/music）返回当前默认量化包 ID、安装状态及可用家族列表；空值表示自动选择已安装模型。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          operation: { type: "string", description: "可选，仅查看指定任务类型；缺省返回全部任务类型" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "set_default_model",
+      description: "修改设置页「默认模型」：为指定任务绑定默认量化包 ID 或模型家族（自动选取推荐或已安装包），传空字符串或 reset=true 恢复为「自动选择已安装模型」。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          operation: {
+            type: "string",
+            enum: ["asr", "tts", "clone", "design", "sfx", "vc", "separate", "enhance", "align", "music"],
+            description: "任务类型",
+          },
+          model: { type: "string", description: "量化包 ID（如 qwen3_asr_1_7b_q8_0）或模型家族 ID（如 yue2）；传空字符串表示恢复自动选择" },
+          reset: { type: "boolean", description: "可选，设为 true 时清除默认指定、恢复自动选择已安装模型" },
+        },
+        required: ["operation"],
       },
     },
     {
@@ -585,6 +670,12 @@ export function toolLabel(name: string): string {
   const map: Record<string, string> = {
     app_status: "查询状态",
     list_models: "查看模型",
+    download_model: "下载模型",
+    get_engine_status: "查看引擎",
+    update_engine: "更新引擎",
+    manage_engine: "管理引擎",
+    get_default_models: "查看默认模型",
+    set_default_model: "设置默认模型",
     list_voices: "查看音色",
     add_voice: "添加音色",
     save_voice_card: "制作音色卡",
@@ -645,7 +736,7 @@ async function resolveOperationModel(
     if (exact) {
       return installed.has(exact.id)
         ? { ok: true, family, pkg: exact }
-        : { ok: false, error: `模型包 ${exact.id} 尚未下载，请让用户在“模型管理”页安装后再试。` };
+        : { ok: false, error: `模型包 ${exact.id} 尚未下载，可先调用 download_model(model="${exact.id}") 下载后再重试。` };
     }
     const recommended = recommendedPackage(family);
     const pkg = recommended && installed.has(recommended.id)
@@ -655,7 +746,7 @@ async function resolveOperationModel(
       ? { ok: true, family, pkg }
       : {
           ok: false,
-          error: `${family.display_name} 尚未安装。推荐包：${recommended?.id ?? "未知"}。请让用户在“模型管理”页下载后再试。`,
+          error: `${family.display_name} 尚未下载（推荐包：${recommended?.id ?? "未知"}）。${recommended ? `可调用 download_model(model="${recommended.id}") 下载后再重试。` : "请在模型管理页查看。"}`,
         };
   }
   const preferred = str(settings.modelDefaults[operation]);
@@ -676,7 +767,7 @@ async function resolveOperationModel(
   const pkg = recommendedPackage(available[0]);
   return {
     ok: false,
-    error: `${name} 的模型尚未下载（推荐包：${pkg?.id ?? "未知"}）。请让用户在“模型管理”页下载后再试。`,
+    error: `${name} 的模型尚未下载（推荐包：${pkg?.id ?? "未知"}）。${pkg ? `可调用 download_model(model="${pkg.id}") 下载后再重试。` : "请在模型管理页查看。"}`,
   };
 }
 
@@ -756,6 +847,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             name: pkg.display_name || pkg.id,
             installed: installed.has(pkg.id),
             recommended: pkg.id === family.recommended_package,
+            sizeBytes: bundledPackageSize(pkg) ?? null,
+            downloadable: pkg.download?.kind !== "unsupported" && !pkg.download?.manual_only,
           }));
           return {
             operation: op,
@@ -767,6 +860,371 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
           };
         }));
         return { ok: true, value };
+      }
+      case "download_model": {
+        const requested = str(args.model);
+        if (!requested) return { ok: false, error: "缺少 model 参数，请传入 packageId 或 family ID。" };
+        const exact = packageById(requested);
+        const target = exact ?? (() => {
+          const family = families.find((f) => f.family === requested);
+          const pkg = family ? recommendedPackage(family) : undefined;
+          return family && pkg ? { family, pkg } : null;
+        })();
+        if (!target) {
+          return { ok: false, error: `未找到模型「${requested}」，请先用 list_models 查询可用的 family 或 package id。` };
+        }
+        const { family, pkg } = target;
+        const settings = await native.getSettings();
+        if (!settings.paths.modelsRoot.trim()) {
+          return { ok: false, error: "尚未配置模型存储目录（paths.modelsRoot），请先在设置中指定模型目录。" };
+        }
+        const installed = await collectInstalledIds(settings.paths.modelsRoot, [pkg]);
+        if (installed.has(pkg.id)) {
+          return {
+            ok: true,
+            value: {
+              alreadyInstalled: true,
+              status: "completed",
+              family: family.family,
+              packageId: pkg.id,
+              resultDir: packageLocalDir(settings.paths.modelsRoot, pkg),
+            },
+          };
+        }
+        if (pkg.download?.kind === "unsupported") {
+          return {
+            ok: false,
+            error: `模型包 ${pkg.id} 仅支持本地导入（无公开下载地址）${pkg.download.reason ? `：${pkg.download.reason}` : ""}。`,
+          };
+        }
+        if (pkg.download?.manual_only) {
+          return {
+            ok: false,
+            error: `模型包 ${pkg.id} 体积较大，已标记为手动下载；请在「模型管理」中复制下载链接后导入。`,
+          };
+        }
+        const fallbackStatus: ServiceStatus = {
+          lifecycle: "stopped",
+          healthy: false,
+          pid: null,
+          port: settings.runtime?.port ?? 18080,
+          host: settings.runtime?.host ?? "127.0.0.1",
+          backend: "",
+          loadedModels: 0,
+          uiManagement: false,
+          owned: false,
+          version: "",
+          lastError: null,
+          logPath: "",
+        };
+        const status = await native.serviceStatus().catch(() => fallbackStatus);
+        const task = enqueueModelDownload(pkg, settings, status, { resume: args.resume === true });
+        return {
+          ok: true,
+          value: {
+            alreadyInstalled: false,
+            taskId: task.id,
+            status: task.status,
+            title: task.title,
+            family: family.family,
+            packageId: pkg.id,
+            sizeBytes: bundledPackageSize(pkg) ?? null,
+            gated: Boolean(pkg.download?.gated),
+            note: "模型下载任务已加入队列（进度也会同步显示在模型管理页），请用 get_task 轮询直到 completed 或 failed。",
+          },
+        };
+      }
+      case "get_engine_status": {
+        const [settings, status, hw, localEngines] = await Promise.all([
+          native.getSettings(),
+          native.serviceStatus(),
+          native.hardware().catch(() => null),
+          native.listLocalEngines().catch(() => []),
+        ]);
+        const activeDir = settings.engine.activeVersionDir || "";
+        const probe = activeDir ? await native.probe(activeDir).catch(() => null) : null;
+        let latestRelease: {
+          tag: string;
+          name: string;
+          publishedAt: string;
+          prerelease: boolean;
+          backend: string;
+          upToDate: boolean;
+          recommendedAsset: { name: string; url: string; size: number; variant: string } | null;
+        } | null = null;
+        if (args.checkUpdate === true) {
+          const release = await native.checkUpdate();
+          const backend = settings.engine.backend || hw?.recommendedBackend || "cpu";
+          const asset = await native.recommendAsset(release, backend);
+          const upToDate = Boolean(probe?.version && engineVersionKey(probe.version) === engineVersionKey(release.tag));
+          latestRelease = {
+            tag: release.tag,
+            name: release.name,
+            publishedAt: release.publishedAt,
+            prerelease: release.prerelease,
+            backend,
+            upToDate,
+            recommendedAsset: asset ? { name: asset.name, url: asset.url, size: asset.size, variant: asset.variant } : null,
+          };
+        }
+        return {
+          ok: true,
+          value: {
+            installed: Boolean(activeDir && probe),
+            installRoot: settings.engine.installRoot,
+            activeVersionDir: activeDir || null,
+            backend: settings.engine.backend,
+            probe: probe
+              ? { path: probe.path, version: probe.version, serverExe: probe.serverExe, hasUiManagement: probe.hasUiManagement }
+              : null,
+            service: {
+              lifecycle: status.lifecycle,
+              healthy: status.healthy,
+              pid: status.pid,
+              host: status.host,
+              port: status.port,
+              backend: status.backend,
+              version: status.version,
+              loadedModels: status.loadedModels,
+              lastError: status.lastError,
+            },
+            hardware: hw
+              ? {
+                  os: hw.os,
+                  arch: hw.arch,
+                  cpu: hw.cpu,
+                  memoryBytes: hw.memoryBytes,
+                  recommendedBackend: hw.recommendedBackend,
+                  recommendedAssetHint: hw.recommendedAssetHint,
+                  cudaDriver: hw.cudaDriver,
+                  gpus: hw.gpus,
+                }
+              : null,
+            localEngines: localEngines.map((item) => ({
+              path: item.path,
+              version: item.version,
+              hasUiManagement: item.hasUiManagement,
+              active: Boolean(activeDir && sameEnginePath(item.path, activeDir)),
+            })),
+            ...(latestRelease ? { latestRelease } : {}),
+          },
+        };
+      }
+      case "update_engine": {
+        const settings = await native.getSettings();
+        const directUrl = str(args.url);
+        const requestedTag = str(args.tag);
+        const explicitDest = str(args.destDir);
+        const installRoot = settings.engine.installRoot.trim();
+        if (!explicitDest && !installRoot) {
+          return { ok: false, error: "尚未配置引擎安装目录（engine.installRoot），请先指定 installRoot 或传 destDir。" };
+        }
+        if (directUrl) {
+          const dest = explicitDest || pickEngineUpdateDest(installRoot, requestedTag || "custom", str(args.backend) || settings.engine.backend || undefined);
+          const task = enqueueEngineInstall({
+            url: directUrl,
+            dest,
+            label: requestedTag ? `安装引擎 ${requestedTag}` : "安装引擎",
+          });
+          return {
+            ok: true,
+            value: {
+              upToDate: false,
+              taskId: task.id,
+              status: task.status,
+              title: task.title,
+              destDir: dest,
+              url: directUrl,
+              note: "引擎下载任务已入队，请用 get_task 轮询直到 completed 或 failed，完成后可调用 manage_engine(action='start_service') 启动服务。",
+            },
+          };
+        }
+        const release = requestedTag
+          ? (() => native.listReleases().then((list) => {
+              const matched = list.find((r) => r.tag === requestedTag || engineVersionKey(r.tag) === engineVersionKey(requestedTag));
+              if (!matched) throw new AppError({ category: "operational", code: "release_not_found", message: `未找到版本 ${requestedTag}，可用 get_engine_status(checkUpdate=true) 查看最新正式版。`, operation: "listReleases" });
+              return matched;
+            }))()
+          : native.checkUpdate();
+        const rel = await release;
+        const hw = await native.hardware().catch(() => null);
+        const backend = str(args.backend) || settings.engine.backend || hw?.recommendedBackend || "cpu";
+        const asset = await native.recommendAsset(rel, backend);
+        if (!asset) {
+          return { ok: false, error: `版本 ${rel.tag} 没有找到匹配后端「${backend}」的预编译资产包。` };
+        }
+        const activeDir = settings.engine.activeVersionDir || "";
+        const activeProbe = activeDir ? await native.probe(activeDir).catch(() => null) : null;
+        if (args.force !== true && activeProbe?.version && engineVersionKey(activeProbe.version) === engineVersionKey(rel.tag)) {
+          return {
+            ok: true,
+            value: {
+              upToDate: true,
+              status: "completed",
+              tag: rel.tag,
+              version: activeProbe.version,
+              activeVersionDir: activeDir,
+            },
+          };
+        }
+        const dest = explicitDest || pickEngineUpdateDest(installRoot, rel.tag, asset.variant || backend);
+        const task = enqueueEngineInstall({
+          url: asset.url,
+          dest,
+          label: `更新引擎 ${rel.tag}`,
+        });
+        return {
+          ok: true,
+          value: {
+            upToDate: false,
+            taskId: task.id,
+            status: task.status,
+            title: task.title,
+            tag: rel.tag,
+            backend,
+            asset: { name: asset.name, url: asset.url, size: asset.size, variant: asset.variant },
+            destDir: dest,
+            note: "引擎下载任务已入队，请用 get_task 轮询直到 completed 或 failed，完成后可调用 manage_engine(action='start_service') 启动服务。",
+          },
+        };
+      }
+      case "manage_engine": {
+        const action = str(args.action);
+        const dir = str(args.dir);
+        switch (action) {
+          case "start_service": {
+            const service = await native.startService();
+            notifySettingsChanged();
+            return { ok: true, value: { action, service } };
+          }
+          case "stop_service": {
+            const service = await native.stopService();
+            notifySettingsChanged();
+            return { ok: true, value: { action, service } };
+          }
+          case "restart_service": {
+            const service = await native.restartService();
+            notifySettingsChanged();
+            return { ok: true, value: { action, service } };
+          }
+          case "unload_models": {
+            await unloadAll();
+            const service = await native.serviceStatus().catch(() => null);
+            return { ok: true, value: { action, unloaded: true, service } };
+          }
+          case "switch_version": {
+            if (!dir) return { ok: false, error: "switch_version 必须传入引擎目录 dir。" };
+            if (hasActiveQueueTasks()) {
+              return { ok: false, error: "当前有推理或下载任务正在进行，请等待完成后再切换引擎。" };
+            }
+            const probe = await native.activateEngine(dir, false);
+            notifySettingsChanged();
+            return { ok: true, value: { action, activeVersionDir: probe.path, version: probe.version, probe } };
+          }
+          case "delete_version": {
+            if (!dir) return { ok: false, error: "delete_version 必须传入引擎目录 dir。" };
+            await native.deleteEngine(dir);
+            notifySettingsChanged();
+            return { ok: true, value: { action, deletedDir: dir } };
+          }
+          default:
+            return {
+              ok: false,
+              error: `未知引擎操作「${action || "（空）"}」，支持 start_service / stop_service / restart_service / unload_models / switch_version / delete_version。`,
+            };
+        }
+      }
+      case "get_default_models": {
+        const requestedOp = str(args.operation);
+        const ops = requestedOp
+          ? MODEL_OPERATIONS.filter((o) => o.id === requestedOp)
+          : MODEL_OPERATIONS;
+        if (!ops.length) {
+          return {
+            ok: false,
+            error: `未知任务类型「${requestedOp}」，可用值为：${MODEL_OPERATIONS.map((o) => o.id).join(" / ")}。`,
+          };
+        }
+        const settings = await native.getSettings();
+        const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
+        const defaults = ops.map((op) => {
+          const configured = str(settings.modelDefaults?.[op.id]);
+          const opFamilies = modelsForOperation(op.id);
+          return {
+            operation: op.id,
+            label: op.label,
+            defaultPackageId: configured || null,
+            mode: configured ? "pinned" : "auto",
+            configuredInstalled: configured ? installed.has(configured) : null,
+            availableFamilies: opFamilies.map((f) => ({
+              family: f.family,
+              name: f.display_name,
+              recommendedPackage: f.recommended_package || null,
+              installedPackages: f.packages.filter((p) => installed.has(p.id)).map((p) => p.id),
+            })),
+          };
+        });
+        return { ok: true, value: defaults };
+      }
+      case "set_default_model": {
+        const opRaw = str(args.operation) as ModelOperation;
+        const opMeta = MODEL_OPERATIONS.find((o) => o.id === opRaw);
+        if (!opMeta) {
+          return {
+            ok: false,
+            error: `未知任务类型「${opRaw || "（空）"}」，可用值为：${MODEL_OPERATIONS.map((o) => o.id).join(" / ")}。`,
+          };
+        }
+        const settings = await native.getSettings();
+        const requested = str(args.model);
+        const shouldReset = args.reset === true || requested === "";
+        if (shouldReset) {
+          const nextDefaults = { ...settings.modelDefaults, [opMeta.id]: "" };
+          await native.saveSettings({ ...settings, modelDefaults: nextDefaults });
+          notifySettingsChanged();
+          return {
+            ok: true,
+            value: {
+              operation: opMeta.id,
+              label: opMeta.label,
+              defaultPackageId: null,
+              mode: "auto",
+            },
+          };
+        }
+        const available = modelsForOperation(opMeta.id);
+        const installed = await collectInstalledIds(settings.paths.modelsRoot, families.flatMap((f) => f.packages));
+        const exact = operationPackage(available, requested);
+        const resolved = exact ?? (() => {
+          const fam = available.find((f) => f.family === requested);
+          if (!fam) return undefined;
+          const pkg = fam.packages.find((p) => installed.has(p.id))
+            ?? recommendedPackage(fam)
+            ?? fam.packages[0];
+          return pkg ? { family: fam, pkg } : undefined;
+        })();
+        if (!resolved) {
+          return {
+            ok: false,
+            error: `模型「${requested}」不存在或不支持「${opMeta.label}（${opMeta.id}）」，请用 list_models(operation="${opMeta.id}") 查看可用模型。`,
+          };
+        }
+        const nextDefaults = { ...settings.modelDefaults, [opMeta.id]: resolved.pkg.id };
+        await native.saveSettings({ ...settings, modelDefaults: nextDefaults });
+        notifySettingsChanged();
+        const isInstalled = installed.has(resolved.pkg.id);
+        return {
+          ok: true,
+          value: {
+            operation: opMeta.id,
+            label: opMeta.label,
+            family: resolved.family.family,
+            defaultPackageId: resolved.pkg.id,
+            mode: "pinned",
+            installed: isInstalled,
+            ...(isInstalled ? {} : { note: `该默认模型包尚未下载，可调用 download_model(model="${resolved.pkg.id}") 下载。` }),
+          },
+        };
       }
       case "list_voices": {
         const voices = await listVoices();
@@ -1190,7 +1648,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             if (!transcriber || !installed.has(transcriber.pkg.id)) {
               return {
                 ok: false,
-                error: "YuE2 音频翻唱需要本机已安装 SheetSage2（sheetsage2_orig），请先在模型管理页下载。",
+                error: `YuE2 音频翻唱需要本机已安装 SheetSage2（sheetsage2_orig），可先调用 download_model(model="${SHEETSAGE2_PACKAGE_ID}") 下载。`,
               };
             }
           }
@@ -1393,7 +1851,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         if (!transcriber || !installed.has(transcriber.pkg.id)) {
           return {
             ok: false,
-            error: "SheetSage2（sheetsage2_orig）尚未安装，请先在模型管理页下载后再提取乐谱。",
+            error: `SheetSage2（sheetsage2_orig）尚未安装，可先调用 download_model(model="${SHEETSAGE2_PACKAGE_ID}") 下载后再提取乐谱。`,
           };
         }
         const stripChords = args.stripChords === true;
@@ -1582,6 +2040,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             textResult: task.textResult ?? null,
             warnings: task.warnings ?? [],
             savedVoiceId: task.savedVoiceId ?? null,
+            downloadMessage: task.downloadMessage ?? null,
+            downloadPercent: task.downloadPercent ?? null,
             resultPath: task.resultPath ?? null,
             resultDir: task.resultDir ?? null,
             tracks: task.tracks?.map((t) => t.name) ?? [],

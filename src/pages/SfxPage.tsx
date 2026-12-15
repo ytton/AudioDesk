@@ -342,7 +342,7 @@ export function SfxPage(props: {
               placeholder="例如：Wooden door creaking open slowly in a quiet room, close-up realistic foley"
             />
             <p className="ad-music-hint">
-              推荐写明发声主体、动作方式与空间混响；`Stable Audio 3 Small SFX` 轻量快速，适合纯文本音效素材。
+              推荐写明发声主体、动作方式与空间混响；Stable Audio 3 Small SFX 轻量快速，适合纯文本音效素材。
             </p>
             <div className="ad-music-chips" aria-label="常见音效预设">
               {SFX_PRESETS.map((preset) => (

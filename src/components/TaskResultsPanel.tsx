@@ -59,8 +59,8 @@ export function TaskResultsPanel(props: TaskResultActions & {
   return (
     <aside className="ad-panel ad-result min-h-0" aria-label={props.title}>
       <div className="flex shrink-0 items-center justify-between gap-2">
-        <strong className="font-medium">{props.title}</strong>
-        <div className="flex items-center gap-2">
+        <strong className="min-w-0 truncate font-medium">{props.title}</strong>
+        <div className="flex shrink-0 items-center gap-2">
           <span className="text-[12px] text-muted-foreground" role="status">
             {activeCount ? `${activeCount} 个进行中` : results.length ? `${results.length} 条记录` : "自动保存"}
           </span>
