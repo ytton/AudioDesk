@@ -1,7 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { AlertTriangle, AudioLines, Copy, Disc3, Ear, FileAudio, FolderOpen, Guitar, Layers, ListChecks, ListMusic, Loader2, Music2, RefreshCw, SlidersHorizontal, Sparkles, Tags, X } from "lucide-react";
+import { AlertTriangle, AudioLines, Copy, CornerUpLeft, Disc3, Ear, FileAudio, FolderOpen, Guitar, Layers, ListChecks, ListMusic, Loader2, Music2, RefreshCw, SlidersHorizontal, Sparkles, Tags, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PackageSelect } from "@/components/PackageSelect";
@@ -60,6 +60,7 @@ export function MusicPage(props: {
   onNotice: (m: string) => void;
   onNeedModel: (packageId: string) => void;
   onRetry: (task: AppTask) => void;
+  onReuse?: (task: AppTask) => void;
   onOpenLoraPage?: () => void;
   loraSeed?: MusicLoraSeed | null;
   onLoraSeedConsumed?: () => void;
@@ -1017,8 +1018,8 @@ export function MusicPage(props: {
         </div>
       </section>
 
-      <TaskResultsPanel scope="music" presentation="music" title="生成结果" footer="完成后自动保存到结果目录" emptyText="创作完成的音乐会出现在这里" emptyHint="可直接试听生成结果" onRetry={props.onRetry} onNotice={props.onNotice}>
-        {task => <MusicResult task={task} onNotice={props.onNotice} />}
+      <TaskResultsPanel scope="music" presentation="music" title="生成结果" footer="完成后自动保存到结果目录（右键可操作）" emptyText="创作完成的音乐会出现在这里" emptyHint="可直接试听生成结果" onRetry={props.onRetry} onReuse={props.onReuse} onNotice={props.onNotice}>
+        {task => <MusicResult task={task} onReuse={props.onReuse} onNotice={props.onNotice} />}
       </TaskResultsPanel>
       <Dialog open={Boolean(matchPreview)} onOpenChange={(open) => { if (!open) setMatchPreview(null); }}>
         <DialogContent className="w-[min(620px,calc(100%-32px))]">
@@ -1045,7 +1046,7 @@ export function MusicPage(props: {
   );
 }
 
-function MusicResult({ task, onNotice }: { task: AppTask; onNotice: (message: string) => void }) {
+function MusicResult({ task, onReuse, onNotice }: { task: AppTask; onReuse?: (task: AppTask) => void; onNotice: (message: string) => void }) {
   const tracks = (task.tracks?.length ? task.tracks : task.resultPath ? [{ name: "music.wav", path: task.resultPath, url: task.audioUrl || "" }] : []).slice(0, 1);
   const title = musicTaskTitle(task);
   const resultPath = tracks[0]?.path || "";
@@ -1080,7 +1081,7 @@ function MusicResult({ task, onNotice }: { task: AppTask; onNotice: (message: st
     event.preventDefault();
     const margin = 8;
     const width = 184;
-    const height = 116;
+    const height = onReuse ? 152 : 116;
     setContextMenu({
       x: Math.max(margin, Math.min(event.clientX, window.innerWidth - width - margin)),
       y: Math.max(margin, Math.min(event.clientY, window.innerHeight - height - margin)),
@@ -1107,7 +1108,29 @@ function MusicResult({ task, onNotice }: { task: AppTask; onNotice: (message: st
   return (
     <div className="ad-music-result" onContextMenu={openContextMenu}>
       <div className="ad-music-result-tracks">
-        {tracks.map((track, index) => <WaveformPlayer key={track.path} src={track.url || convertFileSrc(track.path)} title={index === 0 ? title : `${title} · ${track.name}`} compact={tracks.length > 1} />)}
+        {tracks.length > 0 ? (
+          tracks.map((track, index) => <WaveformPlayer key={track.path} src={track.url || convertFileSrc(track.path)} title={index === 0 ? title : `${title} · ${track.name}`} compact={tracks.length > 1} />)
+        ) : (
+          <div className="grid gap-1.5 rounded-[8px] border border-border bg-card px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <strong className="min-w-0 truncate text-[13px] font-medium" title={title}>{title}</strong>
+              {task.resultDir && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void native.openPath(task.resultDir!).catch((error) => resultActionError(error, onNotice))}
+                >
+                  <FolderOpen /> 打开目录
+                </Button>
+              )}
+            </div>
+            {task.textResult && (
+              <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-all font-mono text-[11px] leading-4 text-muted-foreground">
+                {task.textResult}
+              </pre>
+            )}
+          </div>
+        )}
       </div>
       <Button variant="ghost" size="icon" className="ad-music-result-delete" title="删除结果记录" aria-label="删除结果记录" onClick={() => {
         void queue.remove(task.id).catch((error) => resultActionError(error, onNotice));
@@ -1131,6 +1154,12 @@ function MusicResult({ task, onNotice }: { task: AppTask; onNotice: (message: st
             <Disc3 />
             <span>播放器播放</span>
           </button>
+          {onReuse && (
+            <button type="button" role="menuitem" onClick={() => { setContextMenu(null); onReuse(task); }}>
+              <CornerUpLeft />
+              <span>复用参数</span>
+            </button>
+          )}
           <button type="button" role="menuitem" onClick={() => void runResultAction("copy")}>
             <Copy />
             <span>复制音乐</span>

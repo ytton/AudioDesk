@@ -138,4 +138,22 @@ describe("task results", () => {
     queue.restore([]);
     expect(markup()).toContain("提交的任务会出现在这里");
   });
+
+  it("renders per-area clear, delete, and reuse actions inside TaskResultsPanel", () => {
+    queue.restore([history("sfx-done", "sfx", { status: "completed", resultPath: "door.wav", snapshot: { prompt: "door" } })]);
+    const html = renderToStaticMarkup(
+      createElement(TaskResultsPanel, {
+        scope: "sfx",
+        title: "音效结果",
+        footer: "自动保存",
+        onRetry: vi.fn(),
+        onReuse: vi.fn(),
+        onNotice: vi.fn(),
+        children: (task: AppTask) => createElement("div", null, task.resultPath),
+      }),
+    );
+    expect(html).toContain("清空");
+    expect(html).toContain("删除结果记录");
+    expect(html).toContain("复用");
+  });
 });

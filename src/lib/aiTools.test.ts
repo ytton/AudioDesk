@@ -250,22 +250,11 @@ describe("executeAiTool", () => {
     expect(r.error).toContain("不支持音色");
   });
 
-  it("submit_clone 校验音色库音色", async () => {
-    state.installed.add(ttsPkg.id);
-    const r = await executeAiTool("submit_clone", { text: "hi", voiceId: "ghost" });
+  it("已移除无法在功能区生成历史中展示的 submit_clone 工具", async () => {
+    const names = aiToolDescriptors().map((tool) => tool.name);
+    expect(names).not.toContain("submit_clone");
+    const r = await executeAiTool("submit_clone", { text: "hi", voiceId: "narrator" });
     expect(r.ok).toBe(false);
-    expect(r.error).toContain("不存在");
-  });
-
-  it("submit_clone 成功用音色库音色入队", async () => {
-    const cloneHit = modelsForOperation("clone")[0];
-    state.installed.add(cloneHit.packages[0].id);
-    state.voices.push({ id: "narrator", displayName: "讲述者", wavPath: "C:\\voices\\narrator.wav", promptText: "示例参考文本", tags: [], durationSec: 3.2, updatedAt: "", owned: true });
-    const r = await executeAiTool("submit_clone", { text: "克隆一段", voiceId: "narrator" });
-    expect(r.ok).toBe(true);
-    expect(state.enqueued[0].kind).toBe("clone");
-    expect(state.enqueued[0].snapshot.sharedVoice).toBe("narrator");
-    expect(state.enqueued[0].snapshot.refText).toBe("示例参考文本");
   });
 
   it("返回 YuE2 风格、结构与时长控制指南", async () => {
@@ -358,7 +347,7 @@ describe("executeAiTool", () => {
     expect(voices[0].takes[0]).toMatchObject({ language: "zh", tone: "平静" });
   });
 
-  it("save_voice_card 支持同一角色多国语种配音，且 submit_clone 可按语种+语气精准克隆", async () => {
+  it("save_voice_card 支持同一角色多国语种配音，且可通过 list_voices 查回各语种段", async () => {
     state.files.set("C:\\clips\\zh.wav", 4096);
     state.files.set("C:\\clips\\ja.wav", 4096);
     const created = await executeAiTool("save_voice_card", {
@@ -373,39 +362,6 @@ describe("executeAiTool", () => {
     const card = created.value as { id: string; languages: string[]; takes: unknown[] };
     expect(card.languages).toEqual(["zh", "ja"]);
     expect(card.takes).toHaveLength(2);
-
-    const cloneHit = modelsForOperation("clone")[0];
-    state.installed.add(cloneHit.packages[0].id);
-    const cloned = await executeAiTool("submit_clone", {
-      text: "また明日ね",
-      voiceId: card.id,
-      voiceLanguage: "日语",
-      tone: "平静",
-    });
-    expect(cloned.ok).toBe(true);
-    expect(state.enqueued[0].snapshot).toMatchObject({
-      sharedVoice: card.id,
-      sharedLanguage: "ja",
-      sharedTake: "平静",
-      refText: "こんにちは、千語です。",
-    });
-  });
-
-  it("submit_clone 支持直接用本地临时参考音频（无需入库）", async () => {
-    state.files.set("C:\\tmp\\ref.wav", 2048);
-    const cloneHit = modelsForOperation("clone")[0];
-    state.installed.add(cloneHit.packages[0].id);
-    const r = await executeAiTool("submit_clone", {
-      text: "临时参考音频测试",
-      referenceAudio: "C:\\tmp\\ref.wav",
-      referenceText: "参考音频原句",
-    });
-    expect(r.ok).toBe(true);
-    expect(state.enqueued[0].snapshot).toMatchObject({
-      referenceSource: "temporary",
-      referenceAudio: "C:\\tmp\\ref.wav",
-      referenceText: "参考音频原句",
-    });
   });
 
   it("submit_voice_design 支持文字描述设计声音并配置自动入库", async () => {

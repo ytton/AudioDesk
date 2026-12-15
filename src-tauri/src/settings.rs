@@ -153,11 +153,14 @@ pub struct Settings {
     pub mcp: McpSettings,
 }
 
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
+pub const DEFAULT_ENGINE_PORT: u16 = 18080;
+
 impl Settings {
     pub fn default_from_paths() -> Self {
         let p = paths::resolve();
         Self {
-            schema_version: 1,
+            schema_version: CURRENT_SCHEMA_VERSION,
             auto_start: false,
             silent_start: false,
             close_to_tray: true,
@@ -185,7 +188,7 @@ impl Settings {
             runtime: RuntimeSettings {
                 auto_start_service: true,
                 idle_unload: "immediate".into(),
-                port: 8080,
+                port: DEFAULT_ENGINE_PORT,
                 host: "127.0.0.1".into(),
                 device: 0,
                 threads: 4,
@@ -288,7 +291,25 @@ pub fn recover_from_value(value: &Value) -> Settings {
             settings.mcp = mcp;
         }
     }
+    migrate_settings(&mut settings);
     settings
+}
+
+fn migrate_settings(settings: &mut Settings) -> bool {
+    let mut changed = false;
+    if settings.schema_version < CURRENT_SCHEMA_VERSION {
+        // 早期版本默认使用 8080，容易与其他本机服务冲突；迁移到 18080，保留用户自定义非 8080 端口。
+        if settings.runtime.port == 8080 {
+            settings.runtime.port = DEFAULT_ENGINE_PORT;
+        }
+        settings.schema_version = CURRENT_SCHEMA_VERSION;
+        changed = true;
+    }
+    if settings.runtime.port == 0 {
+        settings.runtime.port = DEFAULT_ENGINE_PORT;
+        changed = true;
+    }
+    changed
 }
 
 pub fn to_disk_value(settings: &Settings) -> Value {
@@ -318,17 +339,18 @@ pub fn load() -> Settings {
             Ok(mut settings) => {
                 settings.runtime.idle_unload = "immediate".into();
                 settings.runtime.lazy_load = true;
-                if settings.schema_version == 0 {
-                    settings.schema_version = 1;
-                }
+                let mut should_save = migrate_settings(&mut settings);
                 if paths::is_temp_voice_dir(&settings.paths.voice_dir) || settings.paths.voice_dir.is_empty() {
                     settings.paths.voice_dir = paths::resolve().voices_dir;
                 }
                 if settings.engine.active_version_dir.is_empty() {
                     if let Some(found) = crate::engine::prefer_existing_install(&settings.engine.install_root) {
                         settings.engine.active_version_dir = found;
-                        let _ = save(&settings);
+                        should_save = true;
                     }
+                }
+                if should_save {
+                    let _ = save(&settings);
                 }
                 settings.config_warning = None;
                 settings
@@ -503,5 +525,28 @@ mod tests {
         assert!(backup.exists());
         assert_eq!(fs::read_to_string(&path).unwrap(), "{not json");
         assert_eq!(fs::read_to_string(&backup).unwrap(), "{not json");
+    }
+
+    #[test]
+    fn v1_default_port_8080_migrates_to_18080_while_custom_and_v2_ports_stay() {
+        let mut v1_default = Settings::default_from_paths();
+        v1_default.schema_version = 1;
+        v1_default.runtime.port = 8080;
+        assert!(migrate_settings(&mut v1_default));
+        assert_eq!(v1_default.schema_version, CURRENT_SCHEMA_VERSION);
+        assert_eq!(v1_default.runtime.port, 18080);
+
+        let mut v1_custom = Settings::default_from_paths();
+        v1_custom.schema_version = 1;
+        v1_custom.runtime.port = 9090;
+        assert!(migrate_settings(&mut v1_custom));
+        assert_eq!(v1_custom.schema_version, CURRENT_SCHEMA_VERSION);
+        assert_eq!(v1_custom.runtime.port, 9090);
+
+        let mut v2_explicit = Settings::default_from_paths();
+        v2_explicit.schema_version = 2;
+        v2_explicit.runtime.port = 8080;
+        assert!(!migrate_settings(&mut v2_explicit));
+        assert_eq!(v2_explicit.runtime.port, 8080);
     }
 }

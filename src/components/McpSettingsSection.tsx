@@ -12,6 +12,7 @@ interface McpStatus {
   port: number | null;
   error: string | null;
   host?: string | null;
+  lanIp?: string | null;
 }
 
 export function McpSettingsSection(props: { value: McpSettings; onChange: (mcp: McpSettings) => void }) {
@@ -40,7 +41,8 @@ export function McpSettingsSection(props: { value: McpSettings; onChange: (mcp: 
 
   const host = mcp.host || "127.0.0.1";
   const lan = host !== "127.0.0.1" && host !== "::1";
-  const displayHost = host === "0.0.0.0" || host === "::" ? "<宿主机IP>" : host.includes(":") ? `[${host}]` : host;
+  const wildcard = host === "0.0.0.0" || host === "::";
+  const displayHost = wildcard ? (status?.lanIp || "127.0.0.1") : host.includes(":") ? `[${host}]` : host;
   const url = `http://${displayHost}:${mcp.port}/mcp`;
   const agentConfig = JSON.stringify(
     { mcpServers: { audiodesk: { type: "http", url, ...(lan ? { headers: { Authorization: `Bearer ${mcp.accessToken || ""}` } } : {}) } } },
@@ -102,7 +104,13 @@ export function McpSettingsSection(props: { value: McpSettings; onChange: (mcp: 
           <p className="text-[12px] text-muted-foreground">服务未开启</p>
         )}
       </div>
-      {lan && <p className="mt-2 text-[12px] text-muted-foreground">虚拟机请使用可达的宿主机 IP；0.0.0.0 是监听地址，不能作为连接目标。HTTP 适用于可信局域网。</p>}
+      {lan && (
+        <p className="mt-2 text-[12px] text-muted-foreground">
+          {wildcard
+            ? `0.0.0.0 为全网卡监听，不能直接作为连接地址；本机连接可用 127.0.0.1${status?.lanIp ? `，局域网/虚拟机可用 ${status.lanIp}` : ""}。`
+            : "HTTP 适用于可信局域网或本机连接。"}
+        </p>
+      )}
       <div className="mt-2 rounded-[8px] border border-border bg-soft p-2.5">
         <div className="flex items-center justify-between gap-2">
           <p className="text-[12px] text-secondary">agent 配置示例（通用 JSON 格式）</p>
@@ -123,9 +131,9 @@ export function McpSettingsSection(props: { value: McpSettings; onChange: (mcp: 
             {copied ? "已复制" : "复制"}
           </Button>
         </div>
-        <pre className="tool-scroll mt-1.5 overflow-x-auto font-mono text-[11px] leading-relaxed text-muted-foreground select-text">{agentConfig}</pre>
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
-          Claude Code 可用：<code className="font-mono select-text">claude mcp add --transport http audiodesk {url}{lan ? ' --header "Authorization: Bearer <访问密钥>"' : ""}</code>
+        <pre className="mt-1.5 overflow-x-auto whitespace-pre pb-1 font-mono text-[11px] leading-relaxed text-muted-foreground select-text">{agentConfig}</pre>
+        <p className="mt-1.5 break-all text-[11px] text-muted-foreground">
+          Claude Code 可用：<code className="font-mono select-text">claude mcp add --transport http audiodesk {url}{lan ? ` --header "Authorization: Bearer ${mcp.accessToken || "<访问密钥>"}"` : ""}</code>
         </p>
       </div>
       <McpTunnelSettings serviceRunning={mcp.enabled && status?.running === true} />

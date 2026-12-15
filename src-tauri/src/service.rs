@@ -49,7 +49,7 @@ impl Default for ServiceStatus {
             lifecycle: ServiceLifecycle::NotInstalled,
             healthy: false,
             pid: None,
-            port: 8080,
+            port: settings::DEFAULT_ENGINE_PORT,
             host: "127.0.0.1".into(),
             backend: String::new(),
             loaded_models: 0,

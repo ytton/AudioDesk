@@ -1,15 +1,13 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AudioLines, Boxes, Clapperboard, Cpu, Layers, ListChecks, Music2, Settings2, SlidersHorizontal, Speech, UsersRound } from "lucide-react";
+import { ArrowLeft, AudioLines, Boxes, Clapperboard, Cpu, Layers, Music2, Settings2, SlidersHorizontal, Speech, UsersRound } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AIChatPanel } from "@/components/AIChatPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { Player } from "@/components/Player";
 import { ResolvePage } from "@/pages/ResolvePage";
 import { VoiceLabPage, type VoiceLabSeed } from "@/pages/VoiceLabPage";
 import { Titlebar } from "@/components/Titlebar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { loadHistory, saveHistory } from "@/lib/db";
 import { stopAudio } from "@/lib/audioPlayback";
 import { packageById } from "@/lib/catalog";
@@ -23,7 +21,6 @@ import { newCardTake, normalizeVoiceLanguage } from "@/lib/voiceCard";
 import { useMcpBridge } from "@/lib/mcpBridge";
 import { AppError, isCancelled, isFault, native, onEvent } from "@/lib/native";
 import { queue } from "@/lib/queue";
-import { retryCommit } from "@/lib/results";
 import type {
   AppTask,
   AudioTool,
@@ -43,7 +40,7 @@ import { AudioPage } from "@/pages/AudioPage";
 import { LoraPage, type MusicLoraSeed } from "@/pages/LoraPage";
 import { ModelsPage } from "@/pages/ModelsPage";
 import { MusicPage } from "@/pages/MusicPage";
-import { SettingsPage } from "@/pages/SettingsPage";
+import { SETTINGS_SECTIONS, SettingsPage, type SettingsSectionId } from "@/pages/SettingsPage";
 import { SfxPage } from "@/pages/SfxPage";
 import { SpeechPage } from "@/pages/SpeechPage";
 import { VoicesPage } from "@/pages/VoicesPage";
@@ -92,6 +89,8 @@ export default function App() {
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [sample, setSample] = useState<ResourceSample | null>(null);
   const [page, setPage] = useState<PageId>("speech");
+  const prevPageRef = useRef<PageId>("speech");
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("general");
   const [speechMode, setSpeechMode] = useState<SpeechMode>("tts");
   const [voiceLabSeed, setVoiceLabSeed] = useState<VoiceLabSeed | null>(null);
   const [musicLoraSeed, setMusicLoraSeed] = useState<MusicLoraSeed | null>(null);
@@ -99,7 +98,6 @@ export default function App() {
   const [audioTool, setAudioTool] = useState<AudioTool>("asr");
   const [voices, setVoices] = useState<VoiceEntry[]>([]);
   const [notice, setNotice] = useState("");
-  const [drawer, setDrawer] = useState(false);
   const [tasks, setTasks] = useState<AppTask[]>([]);
   const [logs, setLogs] = useState<string[]>([]);
   const [progress, setProgress] = useState("");
@@ -111,7 +109,6 @@ export default function App() {
   const [diagnostics, setDiagnostics] = useState(false);
   const [selectedVoiceId, setSelectedVoiceId] = useState("");
   const [reuse, setReuse] = useState<ReusePayload | null>(null);
-  const [previewTask, setPreviewTask] = useState<AppTask | null>(null);
   const [missingModelId, setMissingModelId] = useState("");
   const [modelFocus, setModelFocus] = useState("");
   const missingModel = packageById(missingModelId);
@@ -241,7 +238,12 @@ export default function App() {
         setSettings(s);
         setHardware(hw);
         setDiagnostics(diag);
-        setPage(!s.engine.activeVersionDir ? "settings" : s.lastPage || "speech");
+        if (!s.engine.activeVersionDir) {
+          setPage("settings");
+          setSettingsSection("engine");
+        } else {
+          setPage(s.lastPage || "speech");
+        }
         setSpeechMode(normalizeSpeechMode(s.lastSpeechMode));
         setAudioTool(s.lastAudioTool || "asr");
         if (s.closeToTray && !s.closeHintShown) {
@@ -314,17 +316,17 @@ export default function App() {
     }).then((u) => unsubs.push(u));
     const win = getCurrentWindow();
     const savePos = async () => {
+      if (await win.isMinimized()) return;
       const size = await win.innerSize();
       const pos = await win.outerPosition();
       const maximized = await win.isMaximized();
       const factor = await win.scaleFactor();
-      await native.saveWindowState({
-        x: Math.round(pos.x / factor),
-        y: Math.round(pos.y / factor),
-        width: Math.round(size.width / factor),
-        height: Math.round(size.height / factor),
-        maximized,
-      });
+      const width = Math.round(size.width / factor);
+      const height = Math.round(size.height / factor);
+      const x = Math.round(pos.x / factor);
+      const y = Math.round(pos.y / factor);
+      if (width < 400 || height < 300 || x <= -10000 || y <= -10000) return;
+      await native.saveWindowState({ x, y, width, height, maximized });
     };
     void win.onResized(() => void savePos()).then((u) => unsubs.push(u));
     void win.onMoved(() => void savePos()).then((u) => unsubs.push(u));
@@ -340,6 +342,12 @@ export default function App() {
       window.clearInterval(timer);
     };
   }, [refreshStatus, refreshVoices]);
+
+  useEffect(() => {
+    if (page !== "settings") {
+      prevPageRef.current = page;
+    }
+  }, [page]);
 
   useEffect(() => {
     if (!settings || !ready) return;
@@ -440,7 +448,10 @@ export default function App() {
     }
   }
 
-  const title = TITLES[page];
+  const activeSettingsSection = SETTINGS_SECTIONS.find((item) => item.id === settingsSection) ?? SETTINGS_SECTIONS[0];
+  const title: [string, string] = page === "settings"
+    ? [`设置 · ${activeSettingsSection.label}`, activeSettingsSection.desc]
+    : TITLES[page];
 
   const shell = useMemo(() => {
     if (!settings || !status) return null;
@@ -457,6 +468,7 @@ export default function App() {
           onNeedModel={setMissingModelId}
           onBrowseModels={() => setPage("models")}
           onRetry={retryTask}
+          onReuse={reuseTask}
           reuse={reuse}
           onReuseConsumed={() => setReuse(null)}
           onVoicesRefresh={() => void refreshVoices()}
@@ -532,6 +544,7 @@ export default function App() {
           onNotice={setNotice}
           onNeedModel={setMissingModelId}
           onRetry={retryTask}
+          onReuse={reuseTask}
           reuse={reuse}
           onReuseConsumed={() => setReuse(null)}
         />
@@ -546,6 +559,7 @@ export default function App() {
           onNotice={setNotice}
           onNeedModel={setMissingModelId}
           onRetry={retryTask}
+          onReuse={reuseTask}
           reuse={reuse}
           onReuseConsumed={() => setReuse(null)}
         />
@@ -557,6 +571,7 @@ export default function App() {
           onNotice={setNotice}
           onNeedModel={setMissingModelId}
           onRetry={retryTask}
+          onReuse={reuseTask}
           onOpenLoraPage={() => setPage("lora")}
           loraSeed={musicLoraSeed}
           onLoraSeedConsumed={() => setMusicLoraSeed(null)}
@@ -583,6 +598,7 @@ export default function App() {
         focusPackageId={modelFocus} onFocusConsumed={() => setModelFocus("")} />;
     return (
       <SettingsPage
+        section={settingsSection}
         settings={settings}
         onSettings={(next) => void persist(next, true).catch(handleOp)}
         status={status}
@@ -687,7 +703,7 @@ export default function App() {
         diagnostics={diagnostics}
       />
     );
-  }, [settings, status, page, speechMode, audioTool, voices, probe, hardware, sample, logs, progress, engineDownloading, persist, refreshVoices, diagnostics, selectedVoiceId, reuse, modelFocus, voiceLabSeed]);
+  }, [settings, status, page, settingsSection, speechMode, audioTool, voices, probe, hardware, sample, logs, progress, engineDownloading, persist, refreshVoices, diagnostics, selectedVoiceId, reuse, modelFocus, voiceLabSeed]);
 
   if (bootError) {
     return (
@@ -717,40 +733,78 @@ export default function App() {
       <RenderProbe />
       <div className="flex min-h-0 flex-1">
         <nav className="flex w-[170px] shrink-0 flex-col gap-[5px] border-r border-border bg-chrome px-[9px] pb-3 pt-4">
-          {NAV.map((item) => {
-            const Icon = item.icon;
-            const active = page === item.id;
-            return (
+          {page === "settings" ? (
+            <>
               <button
-                key={item.id}
                 type="button"
-                aria-current={active ? "page" : undefined}
-                className={`flex min-h-[39px] items-center gap-2 rounded-[8px] px-3 py-[9px] text-left ${active ? "bg-accent text-[#1b5ecf]" : "text-foreground hover:bg-[#e9edf2]"}`}
-                onClick={() => setPage(item.id)}
+                className="flex min-h-[36px] items-center gap-2 rounded-[8px] px-3 py-[7px] text-left text-[13px] text-muted-foreground transition-colors hover:bg-[#e9edf2] hover:text-foreground"
+                onClick={() => setPage(prevPageRef.current === "settings" ? "speech" : prevPageRef.current)}
               >
-                <Icon className="size-4" />
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.id === "lora" && loraTrainingRunning && (
-                  <span
-                    className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
-                    title="LoRA 训练正在后台运行"
-                  />
-                )}
+                <ArrowLeft className="size-4" />
+                <span>返回工作台</span>
               </button>
-            );
-          })}
-          <div className="mt-auto border-t border-border pt-3">
-            <button
-              type="button"
-              aria-current={page === "settings" ? "page" : undefined}
-              className={`flex min-h-[39px] w-full items-center gap-2 rounded-[8px] px-3 py-[9px] text-left ${page === "settings" ? "bg-accent text-[#1b5ecf]" : "text-foreground hover:bg-[#e9edf2]"}`}
-              onClick={() => setPage("settings")}
-            >
-              <Settings2 className="size-4" />
-              设置
-            </button>
-            <p className="px-3 pb-1 pt-3.5 text-[12px] text-muted-foreground">本地音频工作台</p>
-          </div>
+              <div className="my-1 border-t border-border" />
+              <div className="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto" role="tablist" aria-label="设置分类" aria-orientation="vertical">
+                {SETTINGS_SECTIONS.map((item) => {
+                  const active = settingsSection === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`flex min-h-[36px] items-center rounded-[8px] px-3 py-[7px] text-left text-[13.5px] transition-colors ${
+                        active ? "bg-[#e9edf2] font-medium text-foreground" : "text-secondary hover:bg-[#eef1f5] hover:text-foreground"
+                      }`}
+                      onClick={() => setSettingsSection(item.id)}
+                    >
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-auto border-t border-border pt-3">
+                <p className="px-3 pb-1 text-[12px] text-muted-foreground">AudioDesk 设置</p>
+              </div>
+            </>
+          ) : (
+            <>
+              {NAV.map((item) => {
+                const Icon = item.icon;
+                const active = page === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    className={`flex min-h-[39px] items-center gap-2 rounded-[8px] px-3 py-[9px] text-left ${active ? "bg-accent text-[#1b5ecf]" : "text-foreground hover:bg-[#e9edf2]"}`}
+                    onClick={() => setPage(item.id)}
+                  >
+                    <Icon className="size-4" />
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {item.id === "lora" && loraTrainingRunning && (
+                      <span
+                        className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
+                        title="LoRA 训练正在后台运行"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+              <div className="mt-auto border-t border-border pt-3">
+                <button
+                  type="button"
+                  aria-current={undefined}
+                  className="flex min-h-[39px] w-full items-center gap-2 rounded-[8px] px-3 py-[9px] text-left text-foreground hover:bg-[#e9edf2]"
+                  onClick={() => setPage("settings")}
+                >
+                  <Settings2 className="size-4" />
+                  设置
+                </button>
+                <p className="px-3 pb-1 pt-3.5 text-[12px] text-muted-foreground">本地音频工作台</p>
+              </div>
+            </>
+          )}
         </nav>
         <div className="flex min-w-0 flex-1 flex-col bg-surface">
           <div className="flex shrink-0 items-center justify-between gap-3 px-[22px] pt-[21px]">
@@ -758,90 +812,9 @@ export default function App() {
               <h1 className="text-[18px] font-medium leading-none">{title[0]}</h1>
               <p className="text-[12px] text-muted-foreground">{title[1]}</p>
             </div>
-            <Button variant="outline" onClick={() => setDrawer((v) => !v)}>
-              <ListChecks /> 任务与历史
-            </Button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col px-[22px] pb-[21px] pt-[18px]">{shell}</div>
           {notice && <p className="mx-[22px] mb-2 rounded-[6px] bg-accent px-3 py-[9px] text-[12px] text-[#2459aa]">{notice}</p>}
-          {drawer && (
-            <section className="border-t border-border bg-drawer px-[22px] py-[17px]">
-              <div className="mb-2 flex items-center justify-between">
-                <strong className="font-medium">任务与历史</strong>
-                <button type="button" className="text-[12px] text-muted-foreground" onClick={() => setDrawer(false)}>
-                  收起
-                </button>
-              </div>
-              <div className="tool-scroll max-h-44">
-                {tasks.length === 0 && <p className="text-[12px] text-muted-foreground">暂无任务。</p>}
-                {tasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between gap-3 border-b border-border py-2 last:border-0">
-                    <div className="min-w-0">
-                      <div className="font-medium">{t.title}</div>
-                      <p className="text-[12px] text-muted-foreground">
-                        {statusLabel(t.status)} {t.error ?? ""}
-                      </p>
-                      {t.historyError && <p role="status" className="text-[12px] text-warning">{t.historyError}</p>}
-                    </div>
-                    <div className="flex shrink-0 gap-2">
-                      {Boolean(t.resultPath || t.tracks?.length) && (
-                        <Button size="sm" variant="outline" onClick={() => setPreviewTask(t)}>
-                          试听
-                        </Button>
-                      )}
-                      {t.resultDir && (
-                        <Button size="sm" variant="outline" onClick={() => void native.openPath(t.resultDir!)}>
-                          打开
-                        </Button>
-                      )}
-                      {t.pendingDir && t.saveError && t.status === "failed" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={async () => {
-                            const dir = await native.pickFolder("选择结果保存目录");
-                            if (!dir) return;
-                            void retryCommit(t, dir).then((patch) => queue.update(t.id, patch)).catch(handleOp);
-                          }}
-                        >
-                          重新保存
-                        </Button>
-                      )}
-                      {["failed", "cancelled", "interrupted"].includes(t.status) && replayKind(t) && replayKind(t) !== "download" && (
-                        <Button size="sm" variant="outline" onClick={() => retryTask(t)}>
-                          重试
-                        </Button>
-                      )}
-                      {t.snapshot && (
-                        <Button size="sm" variant="outline" onClick={() => reuseTask(t)}>
-                          复用
-                        </Button>
-                      )}
-                      {["queued", "running", "loading", "pausing", "cancelling"].includes(t.status) && !["pausing", "cancelling"].includes(t.status) && (
-                        <Button size="sm" variant="outline" onClick={() => queue.requestCancel(t.id)}>
-                          取消
-                        </Button>
-                      )}
-                      {t.status === "pausing" && (
-                        <Button size="sm" variant="outline" disabled>
-                          暂停中
-                        </Button>
-                      )}
-                      {t.status === "cancelling" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => void native.stopService().then(setStatus).catch(handleOp)}
-                        >
-                          停止服务
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
         {aiOpen && (
           <AIChatPanel
@@ -861,9 +834,9 @@ export default function App() {
           {status.healthy ? `服务就绪 · ${status.backend || ""}` : lifecycleFooter(status.lifecycle)}
         </button>
         <span>模型按需加载 · 任务结束后自动释放</span>
-        <button type="button" className="min-h-[26px] px-1" onClick={() => setDrawer(true)}>
-          任务 {tasks.filter((t) => ["queued", "running", "loading", "saving", "pausing", "cancelling"].includes(t.status)).length}
-        </button>
+        <span className="px-1 tabular-nums">
+          进行中 {tasks.filter((t) => ["queued", "running", "loading", "saving", "pausing", "cancelling"].includes(t.status)).length}
+        </span>
       </footer>
       <Dialog open={Boolean(missingModel)} onOpenChange={(open) => { if (!open) setMissingModelId(""); }}>
         <DialogContent>
@@ -912,18 +885,6 @@ export default function App() {
           </div>
         </DialogContent>
       </Dialog>
-      <Dialog open={Boolean(previewTask)} onOpenChange={(open) => { if (!open) setPreviewTask(null); }}>
-        <DialogContent>
-          <DialogTitle>试听结果</DialogTitle>
-          <DialogDescription>{previewTask?.title}</DialogDescription>
-          {(previewTask?.tracks?.length ? previewTask.tracks : previewTask?.resultPath ? [{ name: "audio.wav", path: previewTask.resultPath, url: previewTask.audioUrl || convertFileSrc(previewTask.resultPath) }] : []).map((track) => (
-            <div key={track.path} className="mt-2">
-              <p className="text-[12px] text-secondary">{track.name}</p>
-              <Player src={track.url || convertFileSrc(track.path)} />
-            </div>
-          ))}
-        </DialogContent>
-      </Dialog>
       </ErrorBoundary>
     </div>
   );
@@ -949,23 +910,6 @@ function RenderProbe() {
     throw new Error("受控渲染故障");
   }
   return null;
-}
-
-function statusLabel(s: string) {
-  const map: Record<string, string> = {
-    queued: "排队",
-    loading: "加载中",
-    running: "执行中",
-    saving: "保存中",
-    pausing: "正在暂停",
-    cancelling: "取消请求中，等待引擎结束",
-    paused: "已暂停",
-    completed: "完成",
-    failed: "失败",
-    cancelled: "已取消",
-    interrupted: "中断",
-  };
-  return map[s] || s;
 }
 
 function lifecycleFooter(v: string) {

@@ -17,7 +17,6 @@ import {
   formatTakeLabel,
   normalizeVoiceLanguage,
   PRIMARY_TONE,
-  resolveVoiceTake,
   voiceLanguageLabel,
   voiceLanguages,
 } from "./voiceCard";
@@ -363,31 +362,6 @@ export function aiToolDescriptors(): AiToolDef[] {
       },
     },
     {
-      name: "submit_clone",
-      description: "声音克隆：支持用角色音色库（voiceId + 可选 voiceLanguage/tone 切换多国配音与语气）或直接用本地音频（referenceAudio）朗读文字。支持双花括号句内多语气混排（如 {{慵懒}} 嗨，大家好 {{惊讶}} 啊！管理员！{{害羞}} 你好呀），且会自动优先匹配角色卡同名真实语气录音；异步执行，用 get_task 查询结果。",
-      inputSchema: {
-        type: "object",
-        properties: {
-          text: { type: "string", description: "要合成的文本；可用 {{语气}} / {{默认}} / {{停顿 0.4s}} 在句内切换多段情绪，与 [laugh]/(sigh) 等原生标签不冲突" },
-          voiceId: { type: "string", description: "音色库角色 id（来自 list_voices）；与 referenceAudio 二选一" },
-          voiceLanguage: { type: "string", description: "可选，使用角色卡中哪一国语种的配音录音（如 zh/ja/en/ko）；缺省自动匹配 language 或用代表段" },
-          tone: { type: "string", description: "可选，使用角色卡中的哪段语气录音（如 平静/温柔/生气）；缺省用主语气" },
-          referenceAudio: { type: "string", description: "可选，本地参考音频绝对路径（一次性临时克隆，无需先入库；支持 WAV/MP3/FLAC/M4A）；与 voiceId 二选一" },
-          referenceText: { type: "string", description: "可选，参考音频对应的逐字文本（传 referenceAudio 时或覆盖音色库文本时使用）" },
-          model: { type: "string", description: "可选，指定声音克隆模型家族或模型包 id（如 index_tts2 / fish_audio / qwen3_tts / f5_tts / cosyvoice3）" },
-          language: { type: "string", description: "可选，合成目标语言（如 zh / ja / en-us / ko）" },
-          speed: { type: "number", description: "可选，语速倍率" },
-          seed: { type: "number", description: "可选，非负整数随机种子" },
-          instruct: { type: "string", description: "可选，语气描述指令（若模型支持）" },
-          emotion: { type: "string", description: "可选，情绪枚举值（若模型支持）" },
-          emotionText: { type: "string", description: "可选，情绪描述文本（如 IndexTTS2）" },
-          emotionAlpha: { type: "number", description: "可选，情绪强度系数" },
-          useEmotionText: { type: "boolean", description: "可选，是否由情绪描述自动推断情绪" },
-        },
-        required: ["text"],
-      },
-    },
-    {
       name: "submit_voice_design",
       description: "声音设计（制作全新声音）：用自然语言描述（voiceDescription）凭空捏出新声音并朗读试听文本。支持传 saveAsVoice 在生成完成后自动存入角色音色库（可新建角色卡或追加为已有角色的新语种/语气）。",
       inputSchema: {
@@ -618,7 +592,6 @@ export function toolLabel(name: string): string {
     delete_voice: "删除音色",
     export_voice_card: "导出音色包",
     submit_tts: "文字配音",
-    submit_clone: "声音克隆",
     submit_voice_design: "声音设计",
     get_music_generation_guide: "音乐创作指南",
     list_loras: "查看 LoRA",
@@ -1040,135 +1013,6 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             ),
             effectiveModel: hit.family.family,
             effectivePackage: hit.pkg.id,
-          },
-        };
-      }
-      case "submit_clone": {
-        const text = str(args.text);
-        const voiceId = str(args.voiceId);
-        const referenceAudio = str(args.referenceAudio);
-        if (!text) return { ok: false, error: "缺少 text 参数" };
-        if (!voiceId && !referenceAudio) {
-          return { ok: false, error: "需要提供 voiceId（音色库角色）或 referenceAudio（本地参考音频路径）之一。" };
-        }
-        const settings = await native.getSettings();
-        const hit = await resolveOperationModel(settings, "clone", str(args.model));
-        if (!hit.ok) return hit;
-        const needsRefText = hit.family.options.request.some((o) => o.name === "reference_text" && o.required);
-        const extras = commonSpeechExtras(args);
-        const voices = await listVoices();
-
-        if (referenceAudio) {
-          const missing = await ensureFile(referenceAudio, "参考音频");
-          if (missing) return missing;
-          const referenceText = str(args.referenceText);
-          if (needsRefText && !referenceText) {
-            return {
-              ok: false,
-              error: `所选模型 ${hit.family.display_name} 需要参考文本（referenceText），请提供参考录音中实际说出的文字。`,
-            };
-          }
-          // 临时克隆若传入非 WAV，转成 WAV 放到 cache/references 供队列异步执行使用
-          let refWavPath = referenceAudio;
-          if (!/\.wav$/i.test(referenceAudio)) {
-            const info = await native.getAppInfo();
-            const refDir = `${info.paths.cacheDir}\\references`;
-            await native.ensureDir(refDir);
-            refWavPath = await ensureMonoWav(referenceAudio, refDir, null);
-          }
-          const fileName = referenceAudio.split(/[\\/]/).pop() || "临时音频";
-          return {
-            ok: true,
-            value: {
-              ...enqueueTask(
-                "clone",
-                `AI 助手 · 克隆（${fileName}）`,
-                {
-                  family: hit.family.family,
-                  packageId: hit.pkg.id,
-                  precision: hit.pkg.precision,
-                  text,
-                  voice: "",
-                  sharedVoice: "",
-                  referenceAudio: refWavPath,
-                  referenceText,
-                  ...extras,
-                  mode: "clone",
-                  referenceSource: "temporary",
-                },
-                speechRunner(settings, voices),
-              ),
-              effectiveModel: hit.family.family,
-              effectivePackage: hit.pkg.id,
-            },
-          };
-        }
-
-        const voice = voices.find((v) => v.id === voiceId);
-        if (!voice) return { ok: false, error: `音色 ${voiceId} 不存在，请用 list_voices 查询可用音色。` };
-
-        const requestedLang = normalizeVoiceLanguage(str(args.voiceLanguage));
-        const requestedTone = str(args.tone);
-        const takes = voice.takes ?? [];
-
-        if (requestedLang && takes.length && !takes.some((t) => normalizeVoiceLanguage(t.language) === requestedLang)) {
-          const avail = voiceLanguages(takes).map(voiceLanguageLabel).join("、") || "默认";
-          return {
-            ok: false,
-            error: `角色「${voice.displayName}」没有语种「${voiceLanguageLabel(requestedLang)}」的录音。当前可用语种：${avail}。`,
-          };
-        }
-        if (requestedTone && takes.length) {
-          const pool = requestedLang
-            ? takes.filter((t) => normalizeVoiceLanguage(t.language) === requestedLang)
-            : takes;
-          if (!pool.some((t) => t.tone === requestedTone)) {
-            const avail = pool.map((t) => formatTakeLabel(t)).join("、");
-            return {
-              ok: false,
-              error: `角色「${voice.displayName}」没有匹配的语气「${requestedTone}」。可用录音：${avail}。`,
-            };
-          }
-        }
-
-        const effectiveLang = requestedLang || normalizeVoiceLanguage(extras.language);
-        const chosenTake = resolveVoiceTake(voice, effectiveLang, requestedTone);
-        const resolvedRefText = str(args.referenceText) || chosenTake?.promptText || voice.promptText || "";
-        if (needsRefText && !resolvedRefText) {
-          return {
-            ok: false,
-            error: `模型 ${hit.family.display_name} 需要参考文本，但角色「${voice.displayName}」所选录音未填写转录词；可传入 referenceText 或先用 update_voice 补全转录词。`,
-          };
-        }
-
-        const takeSuffix = chosenTake && takes.length > 1 ? ` · ${formatTakeLabel(chosenTake)}` : "";
-        return {
-          ok: true,
-          value: {
-            ...enqueueTask(
-              "clone",
-              `AI 助手 · 克隆（${voice.displayName}${takeSuffix}）`,
-              {
-                family: hit.family.family,
-                packageId: hit.pkg.id,
-                precision: hit.pkg.precision,
-                text,
-                voice: "",
-                sharedVoice: voiceId,
-                sharedLanguage: requestedLang || (chosenTake ? normalizeVoiceLanguage(chosenTake.language) : ""),
-                sharedTake: requestedTone || (chosenTake?.tone ?? ""),
-                refText: resolvedRefText,
-                ...extras,
-                mode: "clone",
-                referenceSource: "library",
-              },
-              speechRunner(settings, voices),
-            ),
-            effectiveModel: hit.family.family,
-            effectivePackage: hit.pkg.id,
-            selectedTake: chosenTake
-              ? { language: normalizeVoiceLanguage(chosenTake.language), tone: chosenTake.tone }
-              : null,
           },
         };
       }

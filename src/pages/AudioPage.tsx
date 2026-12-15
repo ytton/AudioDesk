@@ -39,6 +39,7 @@ export function AudioPage(props: {
   onNotice: (m: string) => void;
   onNeedModel: (packageId: string) => void;
   onRetry: (task: AppTask) => void;
+  onReuse?: (task: AppTask) => void;
   reuse?: ReusePayload | null;
   onReuseConsumed?: () => void;
 }) {
@@ -264,7 +265,7 @@ export function AudioPage(props: {
           </div>
         </section>
         <TaskResultsPanel key={props.tool} scope={props.tool} title={props.tool === "asr" ? "转录结果" : "处理结果"}
-          footer={props.tool === "asr" ? "TXT / JSON · 有时间戳时可导出字幕" : "分别试听、保存和继续处理"} onRetry={props.onRetry} onNotice={props.onNotice}>
+          footer={props.tool === "asr" ? "TXT / JSON · 有时间戳时可导出字幕" : "分别试听、保存和继续处理"} onRetry={props.onRetry} onReuse={props.onReuse} onNotice={props.onNotice}>
           {task => <AudioResult task={task} />}
         </TaskResultsPanel>
       </div>

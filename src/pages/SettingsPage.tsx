@@ -14,7 +14,20 @@ import { engineVersionKey, pickEngineUpdateDest } from "@/lib/engineUpdate";
 import { beginOperation, formatFaultCopy, subscribeFaults, type FaultRecord } from "@/lib/faults";
 import type { EngineProbe, EngineRelease, HardwareInfo, ResourceSample, ServiceStatus, Settings } from "@/lib/types";
 
+export type SettingsSectionId = "general" | "engine" | "storage" | "models" | "ai" | "mcp" | "logs";
+
+export const SETTINGS_SECTIONS: { id: SettingsSectionId; label: string; desc: string }[] = [
+  { id: "general", label: "常规", desc: "启动行为、托盘驻留与桌面通知" },
+  { id: "engine", label: "引擎与服务", desc: "audio.cpp 安装、服务启停与硬件资源" },
+  { id: "storage", label: "目录与存储", desc: "引擎、模型、结果与共享音色存储路径" },
+  { id: "models", label: "默认模型", desc: "各创作与处理页面的默认模型及量化" },
+  { id: "ai", label: "AI 助手", desc: "内置对话模型接口、推理与工具开关" },
+  { id: "mcp", label: "MCP 服务", desc: "本地 HTTP MCP 接口与临时公网隧道" },
+  { id: "logs", label: "日志与诊断", desc: "引擎运行日志、故障记录与版本信息" },
+];
+
 export function SettingsPage(props: {
+  section: SettingsSectionId;
   settings: Settings;
   onSettings: (s: Settings) => void;
   status: ServiceStatus;
@@ -46,6 +59,11 @@ export function SettingsPage(props: {
   const [pendingDelete, setPendingDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const [appVersion, setAppVersion] = useState("");
+
+  useEffect(() => {
+    void native.getAppInfo().then((info) => setAppVersion(info.version || "")).catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     void native.autostartStatus().then((st) => setAutoStartReg(st.command ?? (st.enabled ? "已启用" : "未启用")));
@@ -69,9 +87,11 @@ export function SettingsPage(props: {
 
   return (
     <div className="tool-scroll min-h-0 flex-1 pr-2">
+      <div className="max-w-[820px]">
       {s.configWarning && (
         <p className="mb-3 rounded-[6px] bg-[#fff6eb] px-3 py-2 text-[12px] text-warning">{s.configWarning}</p>
       )}
+      {props.section === "general" && (
       <section className="ad-panel ad-setting-block">
         <h3 className="mb-3 text-[14px] font-medium">常规</h3>
         <Row label="开机自启动" desc="登录 Windows 后启动当前用户的 AudioDesk">
@@ -88,7 +108,10 @@ export function SettingsPage(props: {
         </Row>
         <p className="break-all pt-2 text-[12px] text-muted-foreground">注册表命令：{autoStartReg || "未写入"}</p>
       </section>
+      )}
 
+      {props.section === "engine" && (
+      <>
       <section className="ad-panel ad-setting-block">
         <div className="mb-3 flex items-center justify-between">
           <h3 className="text-[14px] font-medium">audio.cpp</h3>
@@ -106,7 +129,7 @@ export function SettingsPage(props: {
           </div>
         </label>
         <p className="mt-2 text-[12px] text-muted-foreground">
-          客户端 0.1.0 · 推荐后端 {props.hardware?.recommendedBackend ?? "检测中"} · {props.hardware?.gpus[0]?.name ?? "未检测到 GPU"}
+          客户端 {appVersion || "0.1.2"} · 推荐后端 {props.hardware?.recommendedBackend ?? "检测中"} · {props.hardware?.gpus[0]?.name ?? "未检测到 GPU"}
           {props.hardware?.cudaDriver ? ` · 驱动 ${props.hardware.cudaDriver}` : ""}
         </p>
         {props.probe && (
@@ -230,7 +253,10 @@ export function SettingsPage(props: {
           </div>
         )}
       </section>
+      </>
+      )}
 
+      {props.section === "storage" && (
       <section className="ad-panel ad-setting-block">
         <h3 className="mb-3 text-[14px] font-medium">目录与存储</h3>
         <PathRow
@@ -263,13 +289,21 @@ export function SettingsPage(props: {
         />
         <p className="mt-2 text-[12px] text-muted-foreground">共享音色自动使用 {s.paths.voiceDir}，不把临时演示目录当作音色库。</p>
       </section>
+      )}
 
+      {props.section === "models" && (
       <DefaultModelsSettings settings={s} onChange={modelDefaults => patch({ modelDefaults })} />
+      )}
 
+      {props.section === "ai" && (
       <AiSettingsSection value={s.ai} onChange={(ai) => patch({ ...s, ai })} />
+      )}
 
+      {props.section === "mcp" && (
       <McpSettingsSection value={s.mcp} onChange={(mcp) => patch({ ...s, mcp })} />
+      )}
 
+      {props.section === "engine" && (
       <section className="ad-panel ad-setting-block">
         <h3 className="mb-3 text-[14px] font-medium">服务与资源</h3>
         <div className="grid grid-cols-2 gap-3">
@@ -362,13 +396,15 @@ export function SettingsPage(props: {
               <span>端口</span>
               <Input
                 value={String(s.runtime.port)}
-                onChange={(e) => patch({ ...s, runtime: { ...s.runtime, port: Number(e.target.value) || 8080 } })}
+                onChange={(e) => patch({ ...s, runtime: { ...s.runtime, port: Number(e.target.value) || 18080 } })}
               />
             </label>
           </div>
         </details>
       </section>
+      )}
 
+      {props.section === "logs" && (
       <section className="ad-panel ad-setting-block">
         <h3 className="mb-3 text-[14px] font-medium">日志与关于</h3>
         <pre className="tool-scroll max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-[6px] bg-muted p-2 text-[11px] text-secondary">
@@ -466,6 +502,8 @@ export function SettingsPage(props: {
           </div>
         )}
       </section>
+      )}
+      </div>
     </div>
   );
 }

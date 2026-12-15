@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { AudioLines, Copy, FileAudio, Film, FolderOpen, ListMusic, Sparkles, X } from "lucide-react";
+import { AudioLines, Copy, CornerUpLeft, FileAudio, Film, FolderOpen, ListMusic, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PackageSelect } from "@/components/PackageSelect";
@@ -98,6 +98,7 @@ export function SfxPage(props: {
   onNotice: (m: string) => void;
   onNeedModel: (packageId: string) => void;
   onRetry: (task: AppTask) => void;
+  onReuse?: (task: AppTask) => void;
   reuse?: ReusePayload | null;
   onReuseConsumed?: () => void;
 }) {
@@ -578,15 +579,16 @@ export function SfxPage(props: {
         emptyText="生成的音效会出现在这里"
         emptyHint="可直接试听或复制音效文件"
         onRetry={props.onRetry}
+        onReuse={props.onReuse}
         onNotice={props.onNotice}
       >
-        {(task) => <SfxResult task={task} onNotice={props.onNotice} />}
+        {(task) => <SfxResult task={task} onReuse={props.onReuse} onNotice={props.onNotice} />}
       </TaskResultsPanel>
     </div>
   );
 }
 
-function SfxResult({ task, onNotice }: { task: AppTask; onNotice: (message: string) => void }) {
+function SfxResult({ task, onReuse, onNotice }: { task: AppTask; onReuse?: (task: AppTask) => void; onNotice: (message: string) => void }) {
   const tracks = (task.tracks?.length ? task.tracks : task.resultPath ? [{ name: "sfx.wav", path: task.resultPath, url: task.audioUrl || "" }] : []).slice(0, 1);
   const title = sfxTaskTitle(task);
   const resultPath = tracks[0]?.path || "";
@@ -621,7 +623,7 @@ function SfxResult({ task, onNotice }: { task: AppTask; onNotice: (message: stri
     event.preventDefault();
     const margin = 8;
     const width = 184;
-    const height = 84;
+    const height = onReuse ? 118 : 84;
     setContextMenu({
       x: Math.max(margin, Math.min(event.clientX, window.innerWidth - width - margin)),
       y: Math.max(margin, Math.min(event.clientY, window.innerHeight - height - margin)),
@@ -675,6 +677,12 @@ function SfxResult({ task, onNotice }: { task: AppTask; onNotice: (message: stri
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onContextMenu={(event) => event.preventDefault()}
         >
+          {onReuse && (
+            <button type="button" role="menuitem" onClick={() => { setContextMenu(null); onReuse(task); }}>
+              <CornerUpLeft />
+              <span>复用参数</span>
+            </button>
+          )}
           <button type="button" role="menuitem" autoFocus onClick={() => void runResultAction("copy")}>
             <Copy />
             <span>复制音效</span>

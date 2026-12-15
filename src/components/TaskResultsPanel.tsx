@@ -1,4 +1,4 @@
-import { AudioLines, CircleCheck, CircleX, Clock3, LoaderCircle, RotateCcw, X } from "lucide-react";
+import { AudioLines, CircleCheck, CircleX, Clock3, CornerUpLeft, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { packageById } from "@/lib/catalog";
@@ -11,6 +11,7 @@ import { cn, formatDuration } from "@/lib/utils";
 
 export interface TaskResultActions {
   onRetry: (task: AppTask) => void;
+  onReuse?: (task: AppTask) => void;
   onNotice: (message: string) => void;
 }
 
@@ -43,14 +44,38 @@ export function TaskResultsPanel(props: TaskResultActions & {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [latestId, props.scope]);
   const activeCount = results.filter(isTaskActive).length;
+  const finished = results.filter((task) => !isTaskActive(task));
+
+  async function clearFinished() {
+    if (!finished.length) return;
+    try {
+      await Promise.all(finished.map((task) => queue.remove(task.id)));
+      props.onNotice("已清空本功能区历史记录");
+    } catch (error) {
+      resultActionError(error, props.onNotice);
+    }
+  }
 
   return (
     <aside className="ad-panel ad-result min-h-0" aria-label={props.title}>
       <div className="flex shrink-0 items-center justify-between gap-2">
         <strong className="font-medium">{props.title}</strong>
-        <span className="text-[12px] text-muted-foreground" role="status">
-          {activeCount ? `${activeCount} 个进行中` : results.length ? `${results.length} 条记录` : "自动保存"}
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-[12px] text-muted-foreground" role="status">
+            {activeCount ? `${activeCount} 个进行中` : results.length ? `${results.length} 条记录` : "自动保存"}
+          </span>
+          {finished.length > 0 && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title="清空本功能区已结束的历史记录（保留磁盘文件）"
+              onClick={() => void clearFinished()}
+            >
+              <Trash2 className="size-3" aria-hidden="true" />
+              清空
+            </button>
+          )}
+        </div>
       </div>
       <div ref={scroll} className="tool-scroll min-h-0 flex-1" tabIndex={0} aria-label={`${props.title}列表`}>
         {!results.length ? <div className="ad-empty h-full">
@@ -58,7 +83,7 @@ export function TaskResultsPanel(props: TaskResultActions & {
           <p>{props.emptyText ?? "提交的任务会出现在这里"}</p>
           <p className="text-[12px]">{props.emptyHint ?? "查看进度，完成后试听或查看结果"}</p>
         </div> : <div className={props.presentation === "music" ? "ad-music-results-list" : props.presentation === "speech" ? "ad-speech-results-list" : "grid gap-3.5"}>
-          {results.slice(0, visibleCount).map(task => <TaskResultCard key={task.id} task={task} presentation={props.presentation} onRetry={props.onRetry} onNotice={props.onNotice}>
+          {results.slice(0, visibleCount).map(task => <TaskResultCard key={task.id} task={task} presentation={props.presentation} onRetry={props.onRetry} onReuse={props.onReuse} onNotice={props.onNotice}>
             {hasTaskResult(task) ? props.children(task) : null}
           </TaskResultCard>)}
           {results.length > visibleCount && <Button variant="outline" size="sm" onClick={() => setVisibility({ headId: latestId, count: visibleCount + 20 })}>
@@ -71,7 +96,7 @@ export function TaskResultsPanel(props: TaskResultActions & {
   );
 }
 
-function TaskResultCard({ task, onRetry, onNotice, children, presentation }: TaskResultActions & { task: AppTask; children: ReactNode; presentation?: "default" | "music" | "speech" }) {
+function TaskResultCard({ task, onRetry, onReuse, onNotice, children, presentation }: TaskResultActions & { task: AppTask; children: ReactNode; presentation?: "default" | "music" | "speech" }) {
   const [resaving, setResaving] = useState(false);
   const active = isTaskActive(task);
   const spinning = active && task.status !== "queued";
@@ -109,6 +134,7 @@ function TaskResultCard({ task, onRetry, onNotice, children, presentation }: Tas
         </div>
         <div className="ad-music-state-actions">
           {!active && ["failed", "cancelled", "interrupted"].includes(task.status) && <Button variant="ghost" size="icon" title="重试" aria-label="重试" onClick={() => onRetry(task)}><RotateCcw /></Button>}
+          {!active && onReuse && task.snapshot && <Button variant="ghost" size="icon" title="复用参数" aria-label="复用参数" onClick={() => onReuse(task)}><CornerUpLeft /></Button>}
           {active && <Button variant="ghost" size="icon" title="取消任务" aria-label="取消任务" disabled={task.status === "cancelling"} onClick={() => queue.requestCancel(task.id)}><X /></Button>}
           {!active && <Button variant="ghost" size="icon" title="删除结果记录" aria-label="删除结果记录" onClick={() => {
             void queue.remove(task.id).catch((error) => resultActionError(error, onNotice));
@@ -126,10 +152,23 @@ function TaskResultCard({ task, onRetry, onNotice, children, presentation }: Tas
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <h4 className="min-w-0 break-words text-[13px] font-medium leading-snug">{task.title}</h4>
-        <span className={cn("inline-flex shrink-0 items-center gap-1 text-[12px]", statusColor)} role="status">
-          <Icon className={cn("size-3.5", spinning && "animate-spin")} aria-hidden="true" />
-          {taskStatusLabel(task.status)}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className={cn("inline-flex shrink-0 items-center gap-1 text-[12px]", statusColor)} role="status">
+            <Icon className={cn("size-3.5", spinning && "animate-spin")} aria-hidden="true" />
+            {taskStatusLabel(task.status)}
+          </span>
+          {!active && (
+            <button
+              type="button"
+              className="inline-flex size-6 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-destructive"
+              title="删除结果记录"
+              aria-label="删除结果记录"
+              onClick={() => void queue.remove(task.id).catch((error) => resultActionError(error, onNotice))}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
       </div>
       {summary && <p className="line-clamp-2 break-words text-[12px] leading-relaxed text-secondary" title={summary}>{summary}</p>}
       <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] leading-snug text-muted-foreground">
@@ -155,9 +194,10 @@ function TaskResultCard({ task, onRetry, onNotice, children, presentation }: Tas
       {task.warnings?.length ? <p className="select-text break-words text-[12px] text-warning" role="status">{task.warnings.join("；")}</p> : null}
       {task.historyError && <p className="select-text break-words text-[12px] text-warning" role="status">{task.historyError}</p>}
       {children}
-      {!active && ["failed", "cancelled", "interrupted"].includes(task.status) && <div className="flex flex-wrap gap-2">
+      {!active && (["failed", "cancelled", "interrupted"].includes(task.status) || (onReuse && task.snapshot)) && <div className="flex flex-wrap gap-2">
         {task.saveError && task.pendingDir && <Button variant="outline" size="sm" disabled={resaving} onClick={() => void saveAgain()}>{resaving ? "正在保存…" : "重新保存"}</Button>}
-        <Button variant="outline" size="sm" onClick={() => onRetry(task)}>重试</Button>
+        {["failed", "cancelled", "interrupted"].includes(task.status) && <Button variant="outline" size="sm" onClick={() => onRetry(task)}>重试</Button>}
+        {onReuse && task.snapshot && <Button variant="outline" size="sm" onClick={() => onReuse(task)}>复用</Button>}
       </div>}
     </article>
   );

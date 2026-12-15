@@ -3,6 +3,7 @@ import {
   AudioLines,
   ChevronDown,
   Copy,
+  CornerUpLeft,
   Download,
   FileAudio,
   FolderOpen,
@@ -90,6 +91,7 @@ export function SpeechPage(props: {
   onNotice: (m: string) => void;
   onNeedModel: (packageId: string) => void;
   onRetry: (task: AppTask) => void;
+  onReuse?: (task: AppTask) => void;
   onBrowseModels: () => void;
   /** 本次临时参考音频或声音设计成品可以一键带去音色制作，做成正式角色音色卡。 */
   onMakeCard?: (seed: { source?: string; name?: string; promptText?: string; language?: string }) => void;
@@ -1296,6 +1298,7 @@ export function SpeechPage(props: {
         emptyHint={props.mode === "design" ? "试听满意后可一键存为角色音色卡" : "支持波形试听、一键复制与存为角色音色"}
         footer="生成文件保存在设置的结果目录"
         onRetry={props.onRetry}
+        onReuse={props.onReuse}
         onNotice={props.onNotice}
       >
         {(task) => (
@@ -1303,6 +1306,7 @@ export function SpeechPage(props: {
             task={task}
             voices={props.voices}
             onNotice={props.onNotice}
+            onReuse={props.onReuse}
             onMakeCard={props.onMakeCard}
           />
         )}
@@ -1315,11 +1319,13 @@ function SpeechResult({
   task,
   voices,
   onNotice,
+  onReuse,
   onMakeCard,
 }: {
   task: AppTask;
   voices: VoiceEntry[];
   onNotice: (message: string) => void;
+  onReuse?: (task: AppTask) => void;
   onMakeCard?: (seed: { source?: string; name?: string; promptText?: string; language?: string }) => void;
 }) {
   async function saveAs() {
@@ -1399,6 +1405,17 @@ function SpeechResult({
                 <Layers className="size-3.5" />
               </button>
             )
+          )}
+          {onReuse && task.snapshot && (
+            <button
+              type="button"
+              className="ad-tone-btn"
+              title="复用参数"
+              aria-label="复用参数"
+              onClick={() => onReuse(task)}
+            >
+              <CornerUpLeft className="size-3.5" />
+            </button>
           )}
           {task.resultPath && (
             <button

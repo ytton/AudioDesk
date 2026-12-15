@@ -27,7 +27,7 @@ const YUE2_GUIDE_URI: &str = "audiodesk://guides/yue2";
 const SERVER_INSTRUCTIONS: &str = r#"AudioDesk 是本机音频创作服务。提交任务前先调用 app_status 和 list_models。
 音色库以「角色声音卡」管理，同一角色可同时拥有多国语种（如 zh/ja/en/ko）与多段语气（如 平静/温柔/生气）。
 可用 list_voices 查看角色卡及各语种/语气段；用 add_voice 添加单段音频或 .adv 音色包；用 save_voice_card 新建或给已有角色追加多语种/多语气录音；用 update_voice（含原地编辑 updateTake、切代表段 promoteTake、删段 removeTake）/ delete_voice / export_voice_card（导出 .adv 音色包）维护与分享音色库。
-需要凭空设计新声音时，调用 submit_voice_design（传 voiceDescription 与 text，可选 saveAsVoice 生成完自动入库）；需要克隆时调用 submit_clone（支持传 voiceId + 可选 voiceLanguage/tone，或直接传本地 referenceAudio 临时克隆）。
+需要凭空设计新声音时，调用 submit_voice_design（传 voiceDescription 与 text，可选 saveAsVoice 生成完自动入库）；需要用内置音色配音时调用 submit_tts。
 单条台词中需要中途切换多种语气/停顿时，可使用双花括号指令 {{语气}}、{{默认}}、{{停顿 0.4s}}（例如 "{{慵懒}} 嗨，大家好，{{惊讶}} 啊！管理员！{{害羞}} 你好呀"），不会与模型原生标签如 [laugh]/(sigh)/<|laughter|> 冲突。
 创作音乐时，若使用 YuE2，应先调用 get_music_generation_guide，再调用 submit_music，并显式传 model=yue2。
 YuE2 的风格描述应包含语言、主流派、情绪、主唱、主要乐器、BPM/速度和制作风格；歌词使用 [Intro]/[Verse]/[Pre-Chorus]/[Chorus]/[Bridge]/[Outro] 等段落标签。
@@ -436,6 +436,7 @@ impl McpState {
             "port": inner.running_port,
             "error": inner.last_error,
             "host": inner.running_settings.as_ref().map(|s| &s.host),
+            "lanIp": detect_lan_ip(),
         })
     }
 
@@ -510,6 +511,22 @@ impl McpState {
         drop(inner);
         let _ = app.emit("mcp-status", self.status());
     }
+}
+
+fn detect_lan_ip() -> Option<String> {
+    for target in ["8.8.8.8:80", "1.1.1.1:80", "192.168.1.1:80", "10.0.0.1:80", "172.16.0.1:80"] {
+        if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(target).is_ok() {
+                if let Ok(addr) = sock.local_addr() {
+                    let ip = addr.ip();
+                    if ip.is_ipv4() && !ip.is_loopback() && !ip.is_unspecified() {
+                        return Some(ip.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(test)]

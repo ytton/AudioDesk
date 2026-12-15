@@ -7,7 +7,7 @@
 import type { McpTunnelStatus } from "@/lib/types";
 
 const FAKE_SETTINGS = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   autoStart: false,
   silentStart: false,
   closeToTray: true,
@@ -21,7 +21,7 @@ const FAKE_SETTINGS = {
   window: { x: null, y: null, width: 1180, height: 812, maximized: false },
   engine: { installRoot: "C:\\ProgramData\\AudioDesk\\engines", activeVersionDir: "", backend: "auto", lastCheckAt: null, lastCheckTag: null, lastCheckError: null },
   paths: { modelsRoot: "E:\\audio.cpp\\models", resultsDir: "C:\\Users\\demo\\Music\\AudioDesk", voiceDir: "C:\\Users\\demo\\AppData\\Local\\AudioDesk\\voices" },
-  runtime: { autoStartService: true, idleUnload: "immediate", port: 8080, host: "127.0.0.1", device: 0, threads: 4, maxLoadedModels: 1, lazyLoad: true },
+  runtime: { autoStartService: true, idleUnload: "immediate", port: 18080, host: "127.0.0.1", device: 0, threads: 4, maxLoadedModels: 1, lazyLoad: true },
   ai: { baseUrl: "", apiKey: "", model: "", maxContextTokens: 32768, maxOutputTokens: 4096, vision: false, thinkingDisplay: "collapsed", reasoningLevel: "none", reasoningParam: "effort" },
   mcp: { enabled: false, port: 9340, host: "127.0.0.1", accessToken: "" },
 };
@@ -109,7 +109,7 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
       return settings;
     }
     case "mcp_status":
-      return { running: FAKE_SETTINGS.mcp.enabled, port: FAKE_SETTINGS.mcp.port, host: FAKE_SETTINGS.mcp.host, error: null };
+      return { running: FAKE_SETTINGS.mcp.enabled, port: FAKE_SETTINGS.mcp.port, host: FAKE_SETTINGS.mcp.host, error: null, lanIp: "192.168.1.100" };
     case "mcp_tunnel_status":
       return previewTunnel;
     case "mcp_tunnel_start":
@@ -127,7 +127,7 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
       emitPreviewEvent("mcp-tunnel-status", previewTunnel);
       return previewTunnel;
     case "get_service_status":
-      return { lifecycle: "stopped", healthy: false, pid: null, port: 8080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
+      return { lifecycle: "stopped", healthy: false, pid: null, port: 18080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
     case "resolve_ping":
       return { ok: true, version: "21.0.4.5", scriptVersion: 4, scriptCurrent: 4 };
     case "resolve_call":
@@ -221,7 +221,7 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
     case "start_service":
     case "stop_service":
     case "restart_service":
-      return { lifecycle: "stopped", healthy: false, pid: null, port: 8080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
+      return { lifecycle: "stopped", healthy: false, pid: null, port: 18080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
     default:
       if (cmd.startsWith("plugin:event|")) return handleEventPlugin(cmd, args);
       // 浏览器预览下没法弹系统文件框，直接返回一条假路径，方便截图验证后续界面
