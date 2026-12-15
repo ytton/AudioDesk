@@ -465,6 +465,7 @@ pub async fn download_and_extract(
     url: String,
     dest_dir: String,
     cancel: Arc<AtomicBool>,
+    prefer_china_mirror: bool,
 ) -> CmdResult<EngineProbe> {
     let dest = PathBuf::from(&dest_dir);
     let staging = sibling_dir(&dest, ".staging");
@@ -482,8 +483,8 @@ pub async fn download_and_extract(
     let file_name = url.split('/').last().unwrap_or("engine.zip");
     let zip_path = downloads.join(file_name);
     emit_progress(&app, "download", 0, 0, "开始下载引擎");
-    let downloaded = crate::proxy::download_with_progress(
-        &url, &zip_path.display().to_string(), &cancel,
+    let downloaded = crate::proxy::download_with_progress_with_mirror(
+        &url, &zip_path.display().to_string(), &cancel, prefer_china_mirror,
         |downloaded, total| emit_progress(&app, "download", downloaded, total, "正在下载引擎"),
     ).await?;
     if cancel.load(Ordering::Relaxed) { return Err(CommandError::cancelled("download_engine")); }
@@ -610,14 +611,41 @@ fn common_root_prefix(archive: &mut zip::ZipArchive<fs::File>) -> Option<PathBuf
     first.map(PathBuf::from)
 }
 
-pub fn recommend_asset<'a>(release: &'a EngineRelease, backend: &str) -> Option<&'a EngineAsset> {
+fn cuda_driver_major(driver: Option<&str>) -> Option<u32> {
+    let raw = driver?.trim();
+    let major = raw.split('.').next()?.trim().parse::<u32>().ok()?;
+    Some(major)
+}
+
+fn prefers_cuda12(cuda_driver: Option<&str>) -> bool {
+    let has_v13 = PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3").is_dir();
+    let has_v12 = PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.4").is_dir();
+    if let Some(major) = cuda_driver_major(cuda_driver) {
+        if major < 580 {
+            return true;
+        }
+    }
+    has_v12 && !has_v13
+}
+
+pub fn recommend_asset_for_hardware<'a>(
+    release: &'a EngineRelease,
+    backend: &str,
+    cuda_driver: Option<&str>,
+) -> Option<&'a EngineAsset> {
     let windows: Vec<_> = release
         .assets
         .iter()
         .filter(|a| a.platform == "windows" && a.arch == "x64" && a.name.contains("-bin-"))
         .collect();
     let prefer = match backend {
-        "cuda" => vec!["cuda13.3", "cuda12.4", "vulkan", "cpu-portable"],
+        "cuda" => {
+            if prefers_cuda12(cuda_driver) {
+                vec!["cuda12.4", "cuda13.3", "vulkan", "cpu-portable"]
+            } else {
+                vec!["cuda13.3", "cuda12.4", "vulkan", "cpu-portable"]
+            }
+        }
         "vulkan" => vec!["vulkan", "cpu-portable"],
         _ => vec!["cpu-portable", "cpu"],
     };
@@ -627,6 +655,20 @@ pub fn recommend_asset<'a>(release: &'a EngineRelease, backend: &str) -> Option<
         }
     }
     windows.into_iter().next()
+}
+
+pub fn recommend_asset<'a>(release: &'a EngineRelease, backend: &str) -> Option<&'a EngineAsset> {
+    let trimmed = backend.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        let hw = crate::hardware::detect();
+        return recommend_asset_for_hardware(release, &hw.recommended_backend, hw.cuda_driver.as_deref());
+    }
+    let driver = if trimmed == "cuda" {
+        crate::hardware::detect().cuda_driver
+    } else {
+        None
+    };
+    recommend_asset_for_hardware(release, trimmed, driver.as_deref())
 }
 
 #[cfg(test)]
@@ -653,6 +695,33 @@ mod tests {
             10,
         );
         assert_eq!(a.variant, "cpu-portable");
+    }
+
+    #[test]
+    fn recommend_asset_picks_cuda_variant_and_respects_driver_version() {
+        let release = EngineRelease {
+            tag: "v0.9.8".into(),
+            name: "v0.9.8".into(),
+            published_at: String::new(),
+            prerelease: false,
+            assets: vec![
+                parse_asset_name("audio-v0.9.8-bin-windows-x64-cpu-portable.zip", "https://example/cpu.zip", 10),
+                parse_asset_name("audio-v0.9.8-bin-windows-x64-cuda12.4.zip", "https://example/cuda12.zip", 20),
+                parse_asset_name("audio-v0.9.8-bin-windows-x64-cuda13.3.zip", "https://example/cuda13.zip", 30),
+            ],
+        };
+        assert_eq!(
+            recommend_asset_for_hardware(&release, "cuda", Some("590.10")).map(|a| a.variant.as_str()),
+            Some("cuda13.3")
+        );
+        assert_eq!(
+            recommend_asset_for_hardware(&release, "cuda", Some("566.36")).map(|a| a.variant.as_str()),
+            Some("cuda12.4")
+        );
+        assert_eq!(
+            recommend_asset_for_hardware(&release, "cpu", None).map(|a| a.variant.as_str()),
+            Some("cpu-portable")
+        );
     }
 
     #[test]

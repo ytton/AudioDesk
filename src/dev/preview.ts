@@ -16,6 +16,7 @@ const FAKE_SETTINGS = {
   lastSpeechMode: "tts",
   lastAudioTool: "asr",
   closeHintShown: true,
+  preferChinaMirror: true,
   configWarning: null,
   modelDefaults: {},
   window: { x: null, y: null, width: 1180, height: 812, maximized: false },

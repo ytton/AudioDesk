@@ -139,6 +139,8 @@ pub struct Settings {
     pub last_speech_mode: String,
     pub last_audio_tool: String,
     pub close_hint_shown: bool,
+    #[serde(default = "default_true")]
+    pub prefer_china_mirror: bool,
     #[serde(default)]
     pub config_warning: Option<String>,
     #[serde(default)]
@@ -169,6 +171,7 @@ impl Settings {
             last_speech_mode: "tts".into(),
             last_audio_tool: "asr".into(),
             close_hint_shown: false,
+            prefer_china_mirror: true,
             config_warning: None,
             model_defaults: BTreeMap::new(),
             window: WindowState::default(),
@@ -229,6 +232,9 @@ pub fn recover_from_value(value: &Value) -> Settings {
     }
     if let Some(b) = value.get("closeToTray").or_else(|| value.get("close_to_tray")).and_then(|x| x.as_bool()) {
         settings.close_to_tray = b;
+    }
+    if let Some(b) = value.get("preferChinaMirror").or_else(|| value.get("prefer_china_mirror")).and_then(|x| x.as_bool()) {
+        settings.prefer_china_mirror = b;
     }
     if let Some(page) = json_str(value, "lastPage", "last_page") {
         settings.last_page = page;

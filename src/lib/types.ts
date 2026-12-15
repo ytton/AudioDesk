@@ -47,6 +47,7 @@ export interface Settings {
   lastSpeechMode: SpeechMode;
   lastAudioTool: AudioTool;
   closeHintShown: boolean;
+  preferChinaMirror?: boolean;
   configWarning?: string | null;
   modelDefaults: Partial<Record<ModelOperation, string>>;
   window: WindowState;

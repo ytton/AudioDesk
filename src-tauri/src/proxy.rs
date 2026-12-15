@@ -225,15 +225,16 @@ pub async fn upload_wav_transcription(
     })
 }
 
-pub async fn download_url_to_file(
+pub async fn download_url_to_file_with_mirror(
     url: &str,
     dest: &str,
     app: Option<&tauri::AppHandle>,
     event: &str,
     cancelled: &std::sync::atomic::AtomicBool,
+    prefer_china_mirror: bool,
 ) -> CmdResult<u64> {
     use tauri::Emitter;
-    download_with_progress(url, dest, cancelled, |downloaded, total| {
+    download_with_progress_with_mirror(url, dest, cancelled, prefer_china_mirror, |downloaded, total| {
         if let Some(app) = app {
             let _ = app.emit(
                 event,
@@ -244,17 +245,75 @@ pub async fn download_url_to_file(
     .await
 }
 
+pub async fn download_url_to_file(
+    url: &str,
+    dest: &str,
+    app: Option<&tauri::AppHandle>,
+    event: &str,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> CmdResult<u64> {
+    download_url_to_file_with_mirror(url, dest, app, event, cancelled, false).await
+}
+
+pub async fn download_with_progress_with_mirror(
+    url: &str,
+    dest: &str,
+    cancelled: &std::sync::atomic::AtomicBool,
+    prefer_china_mirror: bool,
+    progress: impl Fn(u64, u64) + Send,
+) -> CmdResult<u64> {
+    let candidates = crate::mirrors::candidate_download_urls(url, prefer_china_mirror);
+    download_candidates_with_progress(&candidates, dest, cancelled, progress).await
+}
+
+pub async fn download_candidates_with_progress(
+    candidates: &[String],
+    dest: &str,
+    cancelled: &std::sync::atomic::AtomicBool,
+    progress: impl Fn(u64, u64) + Send,
+) -> CmdResult<u64> {
+    if candidates.is_empty() {
+        return Err(CommandError::operational("network", "缺少下载地址", "download"));
+    }
+    let mut last_err: Option<CommandError> = None;
+    for (idx, candidate) in candidates.iter().enumerate() {
+        let is_last = idx + 1 == candidates.len();
+        let connect_timeout_secs = if is_last { 30 } else { 10 };
+        match download_single_url_with_progress(candidate, dest, cancelled, connect_timeout_secs, &progress).await {
+            Ok(bytes) => return Ok(bytes),
+            Err(err) => {
+                if err.category == "cancelled" || is_last {
+                    return Err(err);
+                }
+                last_err = Some(err);
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| CommandError::operational("network", "下载失败", "download")))
+}
+
 pub async fn download_with_progress(
     url: &str,
     dest: &str,
     cancelled: &std::sync::atomic::AtomicBool,
     progress: impl Fn(u64, u64) + Send,
 ) -> CmdResult<u64> {
+    download_candidates_with_progress(&[url.to_string()], dest, cancelled, progress).await
+}
+
+async fn download_single_url_with_progress(
+    url: &str,
+    dest: &str,
+    cancelled: &std::sync::atomic::AtomicBool,
+    connect_timeout_secs: u64,
+    progress: &(impl Fn(u64, u64) + Send),
+) -> CmdResult<u64> {
     use futures_util::StreamExt;
     use reqwest::header::{CONTENT_RANGE, RANGE};
     use std::io::Write;
     let client = reqwest::Client::builder()
         .user_agent("AudioDesk/0.1")
+        .connect_timeout(Duration::from_secs(connect_timeout_secs))
         .build()
         .map_err(|e| CommandError::fault("http_client", e.to_string(), "download"))?;
     let cancel_wait = async {
@@ -544,5 +603,37 @@ mod download_tests {
         .unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"fresh");
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fallback_succeeds_when_primary_mirror_returns_502() {
+        let mirror = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mirror_addr = mirror.local_addr().unwrap();
+        let mirror_task = tokio::spawn(async move {
+            let (mut socket, _) = mirror.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let _ = socket.read(&mut request).await;
+            socket.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n").await.unwrap();
+        });
+        let origin = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin_addr = origin.local_addr().unwrap();
+        let origin_task = tokio::spawn(async move {
+            let (mut socket, _) = origin.accept().await.unwrap();
+            let mut request = [0; 4096];
+            let _ = socket.read(&mut request).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nmirror").await.unwrap();
+        });
+        let root = tempfile::tempdir().unwrap();
+        let dest = root.path().join("model.gguf");
+        let flag = AtomicBool::new(false);
+        let candidates = vec![
+            format!("http://{mirror_addr}/model.gguf"),
+            format!("http://{origin_addr}/model.gguf"),
+        ];
+        let downloaded = download_candidates_with_progress(&candidates, &dest.display().to_string(), &flag, |_, _| {}).await.unwrap();
+        assert_eq!(downloaded, 6);
+        assert_eq!(std::fs::read(&dest).unwrap(), b"mirror");
+        mirror_task.await.unwrap();
+        origin_task.await.unwrap();
     }
 }

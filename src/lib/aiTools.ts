@@ -226,7 +226,7 @@ export function aiToolDescriptors(): AiToolDef[] {
     },
     {
       name: "download_model",
-      description: "自动下载并安装缺失的 AudioDesk 模型包（传模型包 packageId 或模型家族 family）。若已完整安装则直接返回已安装状态；下载异步入队，返回 taskId 后用 get_task 轮询 downloadPercent 与 status 直到 completed。",
+      description: "自动下载并安装缺失的 AudioDesk 模型包（传模型包 packageId 或模型家族 family）。默认优先走国内镜像（hf-mirror.com）并支持失败自动回退官方源与断点续传；若已完整安装则直接返回已安装状态；下载异步入队，返回 taskId 后用 get_task 轮询 downloadPercent 与 status 直到 completed。",
       inputSchema: {
         type: "object",
         properties: {
@@ -249,7 +249,7 @@ export function aiToolDescriptors(): AiToolDef[] {
     },
     {
       name: "update_engine",
-      description: "从 GitHub 检查并下载安装或更新 audio.cpp 引擎，完成后自动激活为当前引擎（覆盖当前版本会自动停服并切换）。异步入队执行，返回 taskId 后用 get_task 轮询直到 completed。",
+      description: "从 GitHub 检查并下载安装或更新 audio.cpp 引擎（默认优先走国内 GitHub 加速镜像，失败自动回退官方源），完成后自动激活为当前引擎（覆盖当前版本会自动停服并切换）。异步入队执行，返回 taskId 后用 get_task 轮询直到 completed。",
       inputSchema: {
         type: "object",
         properties: {
@@ -930,6 +930,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             packageId: pkg.id,
             sizeBytes: bundledPackageSize(pkg) ?? null,
             gated: Boolean(pkg.download?.gated),
+            mirrorPreferred: settings.preferChinaMirror !== false,
             note: "模型下载任务已加入队列（进度也会同步显示在模型管理页），请用 get_task 轮询直到 completed 或 failed。",
           },
         };
@@ -954,7 +955,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         } | null = null;
         if (args.checkUpdate === true) {
           const release = await native.checkUpdate();
-          const backend = settings.engine.backend || hw?.recommendedBackend || "cpu";
+          const configuredBackend = settings.engine.backend && settings.engine.backend !== "auto" ? settings.engine.backend : "";
+          const backend = configuredBackend || hw?.recommendedBackend || "cpu";
           const asset = await native.recommendAsset(release, backend);
           const upToDate = Boolean(probe?.version && engineVersionKey(probe.version) === engineVersionKey(release.tag));
           latestRelease = {
@@ -973,6 +975,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             installed: Boolean(activeDir && probe),
             installRoot: settings.engine.installRoot,
             activeVersionDir: activeDir || null,
+            preferChinaMirror: settings.preferChinaMirror !== false,
             backend: settings.engine.backend,
             probe: probe
               ? { path: probe.path, version: probe.version, serverExe: probe.serverExe, hasUiManagement: probe.hasUiManagement }
@@ -1035,6 +1038,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
               title: task.title,
               destDir: dest,
               url: directUrl,
+              mirrorPreferred: settings.preferChinaMirror !== false,
               note: "引擎下载任务已入队，请用 get_task 轮询直到 completed 或 failed，完成后可调用 manage_engine(action='start_service') 启动服务。",
             },
           };
@@ -1048,7 +1052,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
           : native.checkUpdate();
         const rel = await release;
         const hw = await native.hardware().catch(() => null);
-        const backend = str(args.backend) || settings.engine.backend || hw?.recommendedBackend || "cpu";
+        const configuredBackend = settings.engine.backend && settings.engine.backend !== "auto" ? settings.engine.backend : "";
+        const backend = str(args.backend) || configuredBackend || hw?.recommendedBackend || "cpu";
         const asset = await native.recommendAsset(rel, backend);
         if (!asset) {
           return { ok: false, error: `版本 ${rel.tag} 没有找到匹配后端「${backend}」的预编译资产包。` };
@@ -1084,6 +1089,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             backend,
             asset: { name: asset.name, url: asset.url, size: asset.size, variant: asset.variant },
             destDir: dest,
+            mirrorPreferred: settings.preferChinaMirror !== false,
             note: "引擎下载任务已入队，请用 get_task 轮询直到 completed 或 failed，完成后可调用 manage_engine(action='start_service') 启动服务。",
           },
         };

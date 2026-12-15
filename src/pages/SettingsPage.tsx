@@ -106,6 +106,9 @@ export function SettingsPage(props: {
         <Row label="完成后通知" desc="窗口隐藏或非前台时通知任务完成">
           <Switch checked={s.notifyOnComplete} onCheckedChange={(v) => patch({ ...s, notifyOnComplete: v })} />
         </Row>
+        <Row label="优先使用国内镜像下载" desc="下载模型（hf-mirror.com）与引擎/更新（GitHub 加速）时优先走国内镜像，失败自动回退官方源">
+          <Switch checked={s.preferChinaMirror !== false} onCheckedChange={(v) => patch({ ...s, preferChinaMirror: v })} />
+        </Row>
         <p className="break-all pt-2 text-[12px] text-muted-foreground">注册表命令：{autoStartReg || "未写入"}</p>
       </section>
       )}

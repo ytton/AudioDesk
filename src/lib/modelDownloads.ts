@@ -69,7 +69,8 @@ export function enqueueModelDownload(
       if (initialStop) return { status: initialStop };
       if (await packageIsInstalled(modelsRoot, pkg)) return { resultDir: packageLocalDir(modelsRoot, pkg) };
       progress(options.resume ? "正在检查下载断点" : "正在准备下载");
-      if (status.healthy && status.uiManagement && !options.resume && pkg.download?.kind !== "external_files") {
+      const useMirrorDirect = settings.preferChinaMirror === true;
+      if (status.healthy && status.uiManagement && !options.resume && !useMirrorDirect && pkg.download?.kind !== "external_files") {
         try {
           const beforeInstall = stoppedStatus();
           if (beforeInstall) return { status: beforeInstall };
@@ -102,8 +103,11 @@ export function enqueueModelDownload(
             await downloadFiles();
           }
         } catch (err) {
-          if (err instanceof AppError && /404|unavailable|disabled/i.test(err.message)) await downloadFiles();
-          else throw err;
+          if (err instanceof AppError && err.payload.category !== "cancelled" && /404|unavailable|disabled|network|timeout|connect|ssl|tls|reset|eof/i.test(err.message)) {
+            await downloadFiles();
+          } else {
+            throw err;
+          }
         }
       } else {
         await downloadFiles();

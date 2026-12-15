@@ -13,6 +13,7 @@ mod hardware;
 mod job;
 mod lora_train;
 mod loras;
+mod mirrors;
 mod paths;
 mod proxy;
 mod service;
@@ -505,7 +506,8 @@ async fn download_engine(
         }
         *active = Some(cancel.clone());
     }
-    let result = engine::download_and_extract(app, url, dest_dir, cancel).await;
+    let prefer_mirror = current_settings(&state).prefer_china_mirror;
+    let result = engine::download_and_extract(app, url, dest_dir, cancel, prefer_mirror).await;
     *state.cancel_engine.lock().unwrap() = None;
     result
 }
@@ -1066,7 +1068,16 @@ async fn download_url(
         if downloads.contains_key(&id) { return Err(CommandError::operational("busy", "此下载已在进行中", "download")); }
         downloads.insert(id.clone(), flag.clone());
     }
-    let result = proxy::download_url_to_file(&url, &dest, Some(&app), event.as_deref().unwrap_or("download-progress"), &flag).await;
+    let prefer_mirror = current_settings(&state).prefer_china_mirror;
+    let result = proxy::download_url_to_file_with_mirror(
+        &url,
+        &dest,
+        Some(&app),
+        event.as_deref().unwrap_or("download-progress"),
+        &flag,
+        prefer_mirror,
+    )
+    .await;
     state.downloads.lock().unwrap().remove(&id);
     result
 }

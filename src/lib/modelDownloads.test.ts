@@ -193,4 +193,12 @@ describe("model downloads", () => {
     expect(downloadPackageFiles).not.toHaveBeenCalled();
     expect(installPackage).not.toHaveBeenCalled();
   });
+
+  it("prefers direct mirror-capable file downloads when preferChinaMirror is enabled", async () => {
+    const mirrorSettings = { ...settings, preferChinaMirror: true } as Settings;
+    const task = enqueueModelDownload(pkg, mirrorSettings, managed);
+    await finished(task);
+    expect(downloadPackageFiles).toHaveBeenCalledOnce();
+    expect(installPackage).not.toHaveBeenCalled();
+  });
 });

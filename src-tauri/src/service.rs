@@ -212,7 +212,7 @@ impl ServiceState {
         let voice_dir = settings.paths.voice_dir.clone();
         paths::ensure_dir(&voice_dir).ok();
         paths::ensure_dir(&settings.paths.models_root).ok();
-        let backend = effective_backend(&settings.engine.backend);
+        let backend = effective_backend(&settings.engine.backend, Some(Path::new(&probe.path)));
         let idle = settings::idle_unload_ms(&settings.runtime.idle_unload);
         let config_path = write_server_config(settings, probe, port, &backend, idle, &voice_dir)?;
 
@@ -247,6 +247,9 @@ impl ServiceState {
         }
         let path = std::env::var("PATH").unwrap_or_default();
         cmd.env("PATH", format!("{path_prefix};{path}"));
+        if settings.prefer_china_mirror && std::env::var_os("HF_ENDPOINT").is_none() {
+            cmd.env("HF_ENDPOINT", crate::mirrors::HF_MIRROR_ENDPOINT);
+        }
         let espeak_data = engine_dir.join("espeak-ng-data");
         let runtime_espeak = PathBuf::from(paths::resolve().app_data)
             .join("runtime")
@@ -479,12 +482,45 @@ fn scan_installed_models(models_root: &str) -> CmdResult<Vec<serde_json::Value>>
     Ok(out)
 }
 
-fn effective_backend(configured: &str) -> String {
-    if configured == "auto" {
-        crate::hardware::detect().recommended_backend
-    } else {
-        configured.to_string()
+fn effective_backend(configured: &str, engine_dir: Option<&Path>) -> String {
+    if configured != "auto" {
+        return configured.to_string();
     }
+    let hw_backend = crate::hardware::detect().recommended_backend;
+    if hw_backend != "cpu" {
+        if let Some(dir) = engine_dir {
+            if is_cpu_only_engine_dir(dir) {
+                return "cpu".into();
+            }
+        }
+    }
+    hw_backend
+}
+
+fn is_cpu_only_engine_dir(dir: &Path) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let mut has_cuda = false;
+    let mut has_vulkan = false;
+    let mut has_ggml = false;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.contains("cuda") || name.starts_with("cublas") || name.starts_with("cudart") {
+            has_cuda = true;
+        }
+        if name.contains("vulkan") {
+            has_vulkan = true;
+        }
+        if name.contains("ggml") {
+            has_ggml = true;
+        }
+    }
+    if has_cuda || has_vulkan {
+        return false;
+    }
+    let dir_name = dir.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    has_ggml || dir_name.contains("cpu")
 }
 
 fn port_in_use(host: &str, port: u16) -> bool {
@@ -601,5 +637,18 @@ mod tests {
         assert_eq!(error.category, "operational");
         assert!(error.message.contains("'citrinet_asr', not 'qwen3_asr'"));
         assert!(error.details.unwrap().contains("C:\\logs\\server.log"));
+    }
+
+    #[test]
+    fn detects_cpu_only_engine_dir_without_breaking_cuda_dir() {
+        let root = tempfile::tempdir().unwrap();
+        let cpu_dir = root.path().join("v0.9.8-cpu-portable");
+        put_file(&cpu_dir, "ggml-cpu.dll", b"cpu");
+        assert!(is_cpu_only_engine_dir(&cpu_dir));
+
+        let cuda_dir = root.path().join("v0.9.8-cuda13.3");
+        put_file(&cuda_dir, "ggml-cpu.dll", b"cpu");
+        put_file(&cuda_dir, "ggml-cuda.dll", b"cuda");
+        assert!(!is_cpu_only_engine_dir(&cuda_dir));
     }
 }

@@ -824,6 +824,19 @@ Z|
     expect(blocked.error).toContain("正在进行");
   });
 
+  it("update_engine 当 settings.engine.backend 为 auto 时按 hardware.recommendedBackend 选择 CUDA 资产而不是回落成 CPU", async () => {
+    state.engineBackend = "auto";
+    state.latestTag = "v0.9.8";
+    const queued = await executeAiTool("update_engine", {});
+    expect(queued.ok).toBe(true);
+    expect(queued.value).toMatchObject({
+      upToDate: false,
+      tag: "v0.9.8",
+      backend: "cuda",
+      asset: expect.objectContaining({ variant: "cuda" }),
+    });
+  });
+
   it("manage_engine 支持启停服务、释放显存、切换与删除引擎目录，并在有活跃任务时禁止切换", async () => {
     const stopped = await executeAiTool("manage_engine", { action: "stop_service" });
     expect(stopped.ok).toBe(true);

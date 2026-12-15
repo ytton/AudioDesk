@@ -19,28 +19,33 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
 ```text
 请帮我在当前 Windows 电脑上全自动下载、安装、部署并接入 AudioDesk（GitHub: ytton/AudioDesk），作为我的本地音频/语音/音效/音乐 Agent 工具使用：
 
-1. 安装与启动 AudioDesk
-   - 先检查本机是否已安装 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe`。
-   - 如未安装，用 PowerShell 查询 `https://api.github.com/repos/ytton/AudioDesk/releases/latest`，找到文件名匹配 `*x64-setup.exe` 的资产下载到临时目录，执行 `Start-Process -FilePath <安装包> -ArgumentList "/S" -Wait` 完成静默安装。
-   - 读取 `%LOCALAPPDATA%\AudioDesk\config.json`（如存在）中的 `mcp` 配置（默认 `host: 127.0.0.1`、`port: 8788`、`accessToken`）。若本地 MCP 端口未就绪，启动 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe` 并轮询等待 `http://127.0.0.1:8788/mcp`（或配置中的地址）能响应 JSON-RPC `initialize`。
+1. 先体检电脑磁盘与硬件配置，并询问用户安装位置（避免挤爆 C 盘）
+   - 在执行任何下载前，先用 PowerShell 检查本机各盘符可用空间（`Get-PSDrive -PSProvider FileSystem | Select-Object Name,@{N='FreeGB';E={[math]::Round($_.Free/1GB,1)}}`）以及显卡/CUDA 状态（如 `nvidia-smi` 或 WMI `Win32_VideoController`）。
+   - 向我简要汇报各磁盘剩余空间与显卡情况，并**主动反问我希望把程序、引擎和模型放到哪个磁盘/目录**（尤其是模型与引擎合计往往需要数十 GB 空间，若 C 盘空间紧张，建议我选择 D/E 等数据盘目录，如 `D:\AudioDesk\app`、`D:\AudioDesk\engines`、`D:\AudioDesk\models`、`D:\AudioDesk\results`）。
 
-2. 接入 AudioDesk MCP（HTTP Streamable）
+2. 安装并配置 AudioDesk（按用户所选磁盘 + 优先国内下载）
+   - 先检查是否已安装 `audiodesk.exe`（默认 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe` 或用户指定目录）。
+   - 如未安装，用 PowerShell 查询 `https://api.github.com/repos/ytton/AudioDesk/releases/latest` 找到匹配 `*x64-setup.exe` 的资产直链 `<url>`；**下载安装包时优先尝试国内加速镜像** `https://ghfast.top/<url>` 或 `https://gh-proxy.com/<url>`，失败再回退直连 `<url>`，下载到临时目录后执行 `Start-Process -FilePath <安装包> -ArgumentList "/S /D=<软件目录>" -Wait`（如需装到自定义目录，`/D=` 必须是最后一个参数且路径不加引号；装默认位置直接 `/S`）。
+   - 若用户为引擎/模型/结果指定了自定义盘符目录，在首次启动前先在 `%LOCALAPPDATA%\AudioDesk\config.json` 中预设（或合并）`engine.installRoot`、`paths.modelsRoot`、`paths.resultsDir`，确保后续下载全部落到用户指定的磁盘，而不是全堆在 C 盘。
+   - 读取 `%LOCALAPPDATA%\AudioDesk\config.json` 中的 `mcp` 配置（默认 `host: 127.0.0.1`、`port: 8788`、`accessToken`）。若本地 MCP 端口未就绪，启动 `audiodesk.exe` 并轮询等待 `http://127.0.0.1:8788/mcp`（或配置中的地址）能响应 JSON-RPC `initialize`。
+
+3. 接入 AudioDesk MCP（HTTP Streamable）
    - 将 AudioDesk 接入你的 MCP 客户端配置（`type: "http"`, `url: "http://127.0.0.1:8788/mcp"`；若绑定的不是 `127.0.0.1`，请求头附加 `Authorization: Bearer <accessToken>`），或直接通过 HTTP POST JSON-RPC 调用：先发 `initialize`，保留响应头 `Mcp-Session-Id`，再发 `notifications/initialized`，之后携带 `Mcp-Session-Id` 调用 `tools/list` 与 `tools/call`。
 
-3. 自动部署 audio.cpp 推理引擎并启动服务
-   - 调用 MCP 工具 `get_engine_status(checkUpdate: true)` 检查硬件推荐后端与 `audio.cpp` 状态。
-   - 若未安装或需要升级，调用 `update_engine()` 自动匹配当前硬件下载安装并激活，返回 `taskId` 后用 `get_task(taskId)` 轮询 `downloadPercent` / `downloadMessage` 直到 `status == "completed"`。
+4. 按真实显卡硬件自动部署匹配的 audio.cpp 推理引擎并启动服务
+   - 调用 MCP 工具 `get_engine_status(checkUpdate: true)` 检查硬件推荐后端（`hardware.recommendedBackend`、`cudaDriver`）与 `audio.cpp` 状态（AudioDesk 默认开启 `preferChinaMirror: true`，引擎与模型都会优先走国内镜像并自动回退官方源）。
+   - 若未安装，或硬件有 NVIDIA GPU（推荐 `cuda`）但当前却装着 CPU 版引擎导致硬件与引擎不匹配，请调用 `update_engine(backend: "<hardware.recommendedBackend>", force: true)` 安装正确 GPU/CPU 版本的最新引擎，并用 `get_task(taskId)` 轮询 `downloadPercent` / `downloadMessage` 直到 `status == "completed"`。
    - 若服务未就绪，调用 `manage_engine(action: "start_service")` 启动服务（默认使用 18080 端口，避免与 8080 冲突）。
 
-4. 反问用户所需功能，并按硬件条件匹配下载最合适模型
+5. 反问用户所需功能，并按硬件条件从国内镜像优先下载最合适模型
    - 先调用 `list_models()` 查看当前各能力已安装的模型；**不要未询问就直接全量下载所有大模型**。
    - 向我展示当前已安装的模型（如为空则提示尚未安装），并**主动反问我本次打算使用哪些功能**（可多选，例如：1. 文字配音与声音克隆 `tts`/`clone`；2. AI 音色设计 `design`；3. YuE2 音乐生成/纯音乐/翻唱 `music`；4. 音效生成 `sfx`；5. 语音转录 `asr` / 人声伴奏分离 `separate` / 降噪增强 `enhance` / 声音转换 `vc`）。
-   - 根据我的选择，结合刚才 `get_engine_status` 返回的硬件信息（GPU 显存大小、CUDA/CPU 后端）与 `list_models(operation=...)` 中的包体积和 `recommendedPackage`，挑选**最合适该硬件与画质/速度平衡的模型与量化包**（说明推荐理由并优先选推荐包；如果选中翻唱/转谱记得同步检查 `sheetsage2_orig`），调用 `download_model(model: "<packageId>")` 并用 `get_task(taskId)` 轮询进度直到 `completed`。
+   - 根据我的选择，结合刚才 `get_engine_status` 返回的硬件信息（GPU 显存大小、CUDA/CPU 后端）与 `list_models(operation=...)` 中的包体积和 `recommendedPackage`，挑选**最合适该硬件与画质/速度平衡的模型与量化包**（说明推荐理由并优先选推荐包；如果选中翻唱/转谱记得同步检查 `sheetsage2_orig`），调用 `download_model(model: "<packageId>")`（默认优先走 `hf-mirror.com` 国内镜像，失败自动回退官方源）并用 `get_task(taskId)` 轮询进度直到 `completed`。
    - 下载完成后，可调用 `set_default_model(operation: "...", model: "<packageId>")` 将其设为对应功能的默认模型（用 `get_default_models()` 核对）。
 
-5. 任务执行规范与最终汇报
+6. 任务执行规范与最终汇报
    - 所有 `update_engine`、`download_model`、`submit_*`、`transcribe_music_score` 工具返回 `taskId` 后都必须调用 `get_task(taskId)` 轮询直到 `completed` / `failed` / `cancelled`，输出文件在 `resultPath` / `tracks` / `resultDir`，文本结果在 `textResult`。
-   - 完成引擎和所选模型部署后，向我汇报：AudioDesk 版本与 MCP 地址、`audio.cpp` 引擎版本与后端、已安装并设为默认的模型列表，然后让我直接提音频创作需求即可。
+   - 完成引擎和所选模型部署后，向我汇报：AudioDesk 安装目录与版本、MCP 地址、引擎与模型所在磁盘路径、`audio.cpp` 引擎版本与实际后端，以及已安装并设为默认的模型列表，然后让我直接提音频创作需求即可。
 ```
 
 <details>
