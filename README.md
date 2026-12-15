@@ -12,100 +12,49 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
 
 点击开始生成或处理后，右侧结果区立即出现任务卡片，显示排队、处理、完成、失败或取消状态；完成后在同一张卡片中试听音频或校对转录文本。可直接取消任务、重试失败任务、恢复保存失败的结果。新任务在顶部，旧结果继续保留，历史记录可分批展开查看。
 
-## Agent 快速使用（GitHub 下载安装 · MCP 全自动部署一条龙）
+## Agent 快速使用（直接复制给 Agent 一条龙部署）
 
-AudioDesk 内置本地 HTTP Streamable MCP 服务，支持外部 Agent（Claude Code、Codex、Antigravity、ZCode 等）直接连接并全权接管 **应用安装 → 引擎部署 → 模型下载 → 默认模型配置 → 音频/语音/音效/音乐生成** 全流程，无需用户手动点界面。
+将下方代码块内容**完整复制并发送给任意 Agent**（Claude Code、Codex、Antigravity、Cursor 等），即可让它自动完成「GitHub 下载安装包 → 静默安装与启动 → 接入 MCP → 部署 `audio.cpp` 引擎 → 按需下载模型 → 开始音频创作」全流程：
 
-### 1. 一键从 GitHub 下载、静默安装并启动 AudioDesk（Windows PowerShell）
+```text
+请帮我在当前 Windows 电脑上全自动下载、安装、部署并接入 AudioDesk（GitHub: ytton/AudioDesk），作为我的本地音频/语音/音效/音乐 Agent 工具使用：
 
-可直接把以下命令或本节链接交给 Agent 执行（默认仅使用 Windows 内置 PowerShell 从 [ytton/AudioDesk Releases](https://github.com/ytton/AudioDesk/releases) 获取最新正式版 NSIS 安装包，静默安装到当前用户目录 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe`）：
+1. 安装与启动 AudioDesk
+   - 先检查本机是否已安装 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe`。
+   - 如未安装，用 PowerShell 查询 `https://api.github.com/repos/ytton/AudioDesk/releases/latest`，找到文件名匹配 `*x64-setup.exe` 的资产下载到临时目录，执行 `Start-Process -FilePath <安装包> -ArgumentList "/S" -Wait` 完成静默安装。
+   - 读取 `%LOCALAPPDATA%\AudioDesk\config.json`（如存在）中的 `mcp` 配置（默认 `host: 127.0.0.1`、`port: 8788`、`accessToken`）。若本地 MCP 端口未就绪，启动 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe` 并轮询等待 `http://127.0.0.1:8788/mcp`（或配置中的地址）能响应 JSON-RPC `initialize`。
 
-```powershell
-# 1) 查询 GitHub 最新正式版并下载安装包
-$rel = Invoke-RestMethod "https://api.github.com/repos/ytton/AudioDesk/releases/latest"
-$asset = $rel.assets | Where-Object { $_.name -like "*x64-setup.exe" } | Select-Object -First 1
-if (-not $asset) { throw "未找到 x64-setup.exe 安装包资产" }
-$installer = Join-Path $env:TEMP $asset.name
-Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $installer
+2. 接入 AudioDesk MCP（HTTP Streamable）
+   - 将 AudioDesk 接入你的 MCP 客户端配置（`type: "http"`, `url: "http://127.0.0.1:8788/mcp"`；若绑定的不是 `127.0.0.1`，请求头附加 `Authorization: Bearer <accessToken>`），或直接通过 HTTP POST JSON-RPC 调用：先发 `initialize`，保留响应头 `Mcp-Session-Id`，再发 `notifications/initialized`，之后携带 `Mcp-Session-Id` 调用 `tools/list` 与 `tools/call`。
 
-# 2) 静默安装并等待完成（installMode: currentUser -> %LOCALAPPDATA%\AudioDesk\audiodesk.exe）
-Start-Process -FilePath $installer -ArgumentList "/S" -Wait
+3. 自动部署 audio.cpp 推理引擎并启动服务
+   - 调用 MCP 工具 `get_engine_status(checkUpdate: true)` 检查硬件推荐后端与 `audio.cpp` 状态。
+   - 若未安装或需要升级，调用 `update_engine()` 自动匹配当前硬件下载安装并激活，返回 `taskId` 后用 `get_task(taskId)` 轮询 `downloadPercent` / `downloadMessage` 直到 `status == "completed"`。
+   - 若服务未就绪，调用 `manage_engine(action: "start_service")` 启动服务（默认使用 18080 端口，避免与 8080 冲突）。
 
-# 3) 启动客户端（启动后会自动拉起本地 MCP 服务 http://127.0.0.1:8788/mcp）
-$exe = Join-Path $env:LOCALAPPDATA "AudioDesk\audiodesk.exe"
-if (-not (Test-Path $exe)) { throw "未找到已安装程序: $exe" }
-Start-Process -FilePath $exe
+4. 按需自动下载模型与设置默认模型
+   - 调用 `list_models()` 查看已安装模型；如果接下来需要用到的模型尚未安装（或让我先选好常用功能），调用 `download_model(model: "<packageId 或 family>")` 并用 `get_task(taskId)` 轮询直到 `completed`。
+   - 需要查看或锁定各功能默认模型时，调用 `get_default_models()` / `set_default_model(operation: "...", model: "...")`。
+
+5. 任务执行规范与最终汇报
+   - 所有 `update_engine`、`download_model`、`submit_*`、`transcribe_music_score` 工具返回 `taskId` 后都必须调用 `get_task(taskId)` 轮询直到 `completed` / `failed` / `cancelled`，输出文件在 `resultPath` / `tracks` / `resultDir`，文本结果在 `textResult`。
+   - 全部部署完毕后，向我汇报：AudioDesk 版本与 MCP 地址、`audio.cpp` 引擎版本与后端状态，以及当前已就绪可用的模型列表，然后询问我需要生成什么音频内容。
 ```
 
-> 若 Agent 希望以源码方式启动最新开发版：
->
-> ```powershell
-> git clone https://github.com/ytton/AudioDesk.git
-> cd AudioDesk
-> npm install
-> npm run tauri dev
-> ```
+<details>
+<summary>展开查看手动配置参数、PowerShell 安装脚本与全部 MCP 工具清单</summary>
 
-### 2. 接入 AudioDesk MCP 服务
+- **静默安装脚本（PowerShell）**：
+  - `Invoke-RestMethod "https://api.github.com/repos/ytton/AudioDesk/releases/latest"` 获取最新 `*x64-setup.exe` 资产并 `Start-Process ... -ArgumentList "/S" -Wait` 安装到 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe`。
+- **MCP 通用 JSON 配置**（配置读取自 `%LOCALAPPDATA%\AudioDesk\config.json` 的 `mcp` 字段）：
+  - `type`: `"http"`，`url`: `"http://127.0.0.1:8788/mcp"`（局域网访问需在 `headers.Authorization` 填 `Bearer <mcp.accessToken>`）。
+- **全部 28 个 MCP 工具**：
+  - 引擎与配置：`app_status`、`get_engine_status`、`update_engine`、`manage_engine`、`list_models`、`download_model`、`get_default_models`、`set_default_model`
+  - 语音与音色：`list_voices`、`add_voice`、`save_voice_card`、`update_voice`、`export_voice_card`、`delete_voice`、`submit_tts`、`submit_voice_design`
+  - 音效与音乐：`submit_sfx`、`get_music_generation_guide`、`list_loras`、`submit_music`、`transcribe_music_score`、`edit_music_score`
+  - 音频处理与队列：`submit_transcription`、`submit_audio_enhance`、`submit_audio_separation`、`submit_voice_conversion`、`get_task`、`list_tasks`
 
-AudioDesk 启动后默认启用本机 MCP Server：
-
-- **默认地址**：`http://127.0.0.1:8788/mcp`（Streamable HTTP JSON-RPC）
-- **实时配置读取路径**：`%LOCALAPPDATA%\AudioDesk\config.json` 中的 `mcp` 字段（包含 `enabled`、`host`、`port`、`accessToken`）。本机 `127.0.0.1` 默认无需认证密钥；若用户改为局域网 IP，请在请求头附加 `Authorization: Bearer <mcp.accessToken>`。
-
-通用 MCP 客户端配置示例：
-
-```json
-{
-  "mcpServers": {
-    "audiodesk": {
-      "type": "http",
-      "url": "http://127.0.0.1:8788/mcp"
-    }
-  }
-}
-```
-
-手动探测与初始化示例（PowerShell 验证服务已就绪）：
-
-```powershell
-$resp = Invoke-WebRequest -Uri "http://127.0.0.1:8788/mcp" -Method POST -ContentType "application/json" -Body (@{
-  jsonrpc = "2.0"
-  id = 1
-  method = "initialize"
-  params = @{
-    protocolVersion = "2025-03-26"
-    capabilities = @{}
-    clientInfo = @{ name = "agent-bootstrap"; version = "1.0" }
-  }
-} | ConvertTo-Json -Depth 5)
-$sessionId = $resp.Headers["Mcp-Session-Id"]
-```
-
-后续请求携带响应头 `Mcp-Session-Id: <sessionId>`，先发送 `notifications/initialized`，再调用 `tools/list` / `tools/call`。
-
-### 3. Agent 全自动部署与生产一条龙步骤
-
-连通 MCP 后，按下列工具顺序即可完成零人工干预部署与生成：
-
-1. **检查硬件、引擎与当前状态**
-   - 调用 `get_engine_status(checkUpdate: true)`（或先 `app_status`），获取本机推荐加速后端（如 `cuda` / `cpu`）、`audio.cpp` 是否已安装以及 GitHub 最新引擎资产包。
-2. **自动下载安装并激活 `audio.cpp` 引擎**
-   - 若 `installed` 为 `false` 或需要升级，调用 `update_engine()`（自动匹配当前硬件后端并下载安装，覆盖当前目录会自动停服并切换）。
-   - 拿到返回的 `taskId` 后，用 `get_task(taskId)` 轮询 `downloadPercent` / `downloadMessage` 直到 `status == "completed"`。
-3. **启动推理服务**
-   - 调用 `manage_engine(action: "start_service")`，确认服务进入 `ready`（默认端口 `18080`，自动避开 `8080`）。
-4. **检查并自动下载缺失模型**
-   - 调用 `list_models()`（可按 `operation` 过滤，如 `tts` / `sfx` / `asr` / `music` / `separate` 等）。
-   - 对未安装的模型调用 `download_model(model: "<packageId 或 family>")`，同样用 `get_task(taskId)` 轮询直到 `completed`。
-5. **（可选）读取或设定各功能的默认模型**
-   - 调用 `get_default_models()` 查看配置；调用 `set_default_model(operation: "...", model: "<packageId 或 family>")` 锁定默认模型（或传 `reset: true` 恢复自动选择）。
-6. **提交创作 / 处理任务并取回文件**
-   - 根据需求调用对应工具并用 `get_task(taskId)` 轮询，结果音频保存在返回的 `resultPath` / `tracks` / `resultDir`，转录文本在 `textResult`：
-     - 引擎与配置：`app_status`、`get_engine_status`、`update_engine`、`manage_engine`、`list_models`、`download_model`、`get_default_models`、`set_default_model`
-     - 语音与音色：`list_voices`、`add_voice`、`save_voice_card`、`update_voice`、`export_voice_card`、`delete_voice`、`submit_tts`、`submit_voice_design`
-     - 音效与音乐：`submit_sfx`、`get_music_generation_guide`、`list_loras`、`submit_music`、`transcribe_music_score`、`edit_music_score`
-     - 音频处理与队列：`submit_transcription`、`submit_audio_enhance`、`submit_audio_separation`、`submit_voice_conversion`、`get_task`、`list_tasks`
+</details>
 
 ## 运行
 
