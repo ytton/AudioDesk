@@ -32,13 +32,15 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
    - 若未安装或需要升级，调用 `update_engine()` 自动匹配当前硬件下载安装并激活，返回 `taskId` 后用 `get_task(taskId)` 轮询 `downloadPercent` / `downloadMessage` 直到 `status == "completed"`。
    - 若服务未就绪，调用 `manage_engine(action: "start_service")` 启动服务（默认使用 18080 端口，避免与 8080 冲突）。
 
-4. 按需自动下载模型与设置默认模型
-   - 调用 `list_models()` 查看已安装模型；如果接下来需要用到的模型尚未安装（或让我先选好常用功能），调用 `download_model(model: "<packageId 或 family>")` 并用 `get_task(taskId)` 轮询直到 `completed`。
-   - 需要查看或锁定各功能默认模型时，调用 `get_default_models()` / `set_default_model(operation: "...", model: "...")`。
+4. 反问用户所需功能，并按硬件条件匹配下载最合适模型
+   - 先调用 `list_models()` 查看当前各能力已安装的模型；**不要未询问就直接全量下载所有大模型**。
+   - 向我展示当前已安装的模型（如为空则提示尚未安装），并**主动反问我本次打算使用哪些功能**（可多选，例如：1. 文字配音与声音克隆 `tts`/`clone`；2. AI 音色设计 `design`；3. YuE2 音乐生成/纯音乐/翻唱 `music`；4. 音效生成 `sfx`；5. 语音转录 `asr` / 人声伴奏分离 `separate` / 降噪增强 `enhance` / 声音转换 `vc`）。
+   - 根据我的选择，结合刚才 `get_engine_status` 返回的硬件信息（GPU 显存大小、CUDA/CPU 后端）与 `list_models(operation=...)` 中的包体积和 `recommendedPackage`，挑选**最合适该硬件与画质/速度平衡的模型与量化包**（说明推荐理由并优先选推荐包；如果选中翻唱/转谱记得同步检查 `sheetsage2_orig`），调用 `download_model(model: "<packageId>")` 并用 `get_task(taskId)` 轮询进度直到 `completed`。
+   - 下载完成后，可调用 `set_default_model(operation: "...", model: "<packageId>")` 将其设为对应功能的默认模型（用 `get_default_models()` 核对）。
 
 5. 任务执行规范与最终汇报
    - 所有 `update_engine`、`download_model`、`submit_*`、`transcribe_music_score` 工具返回 `taskId` 后都必须调用 `get_task(taskId)` 轮询直到 `completed` / `failed` / `cancelled`，输出文件在 `resultPath` / `tracks` / `resultDir`，文本结果在 `textResult`。
-   - 全部部署完毕后，向我汇报：AudioDesk 版本与 MCP 地址、`audio.cpp` 引擎版本与后端状态，以及当前已就绪可用的模型列表，然后询问我需要生成什么音频内容。
+   - 完成引擎和所选模型部署后，向我汇报：AudioDesk 版本与 MCP 地址、`audio.cpp` 引擎版本与后端、已安装并设为默认的模型列表，然后让我直接提音频创作需求即可。
 ```
 
 <details>
