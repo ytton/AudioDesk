@@ -1,11 +1,14 @@
-import { Loader2, PlugZap, RefreshCw } from "lucide-react";
-import { useState } from "react";
-import { AppSelect } from "@/components/ui/select";
+import { Cpu, Download, FolderOpen, Loader2, PlugZap, RefreshCw, Square } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AppSelect, type SelectBadge } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { native } from "@/lib/native";
-import type { AiSettings } from "@/lib/types";
+import { aiExternalReady, isLocalBaseUrl } from "@/lib/llm";
+import { enqueueLocalLlmSetup } from "@/lib/localLlmInstall";
+import { native, onEvent } from "@/lib/native";
+import type { AiSettings, LocalLlmStatus } from "@/lib/types";
+import { formatBytes } from "@/lib/utils";
 
 export function AiSettingsSection(props: { value: AiSettings; onChange: (ai: AiSettings) => void }) {
   const ai = props.value;
@@ -13,8 +16,34 @@ export function AiSettingsSection(props: { value: AiSettings; onChange: (ai: AiS
   const [fetching, setFetching] = useState(false);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [localStatus, setLocalStatus] = useState<LocalLlmStatus | null>(null);
+  const [localMsg, setLocalMsg] = useState<string>("");
+  const [localBusy, setLocalBusy] = useState(false);
 
-  const ready = !!ai.baseUrl && !!ai.apiKey;
+  const ready = Boolean(ai.baseUrl.trim() && (ai.apiKey.trim() || isLocalBaseUrl(ai.baseUrl)));
+  const providerMode = ai.providerMode ?? "auto";
+  const selectedPresetId = ai.localModelId || "qwen2_5_3b_q4_k_m";
+  const selectedPreset = localStatus?.presets.find((p) => p.id === selectedPresetId) ?? localStatus?.presets[0];
+
+  const refreshLocal = () => {
+    void native.localLlmStatus().then(setLocalStatus).catch(() => undefined);
+  };
+
+  useEffect(() => {
+    refreshLocal();
+    let offProgress: (() => void) | null = null;
+    let offStatus: (() => void) | null = null;
+    void onEvent<{ stage: string; downloaded: number; total: number; message: string }>("local-llm-progress", (p) => {
+      const pct = p.total > 0 ? ` ${Math.round((p.downloaded / p.total) * 100)}%` : "";
+      setLocalMsg(`${p.message}${pct}`.trim());
+      if (p.stage === "ready") refreshLocal();
+    }).then((u) => { offProgress = u; });
+    void onEvent("local-llm-status", () => refreshLocal()).then((u) => { offStatus = u; });
+    return () => {
+      offProgress?.();
+      offStatus?.();
+    };
+  }, [ai.localModelId, ai.localCustomGguf, ai.localBackend]);
 
   async function pullModels() {
     setFetching(true);
@@ -46,26 +75,221 @@ export function AiSettingsSection(props: { value: AiSettings; onChange: (ai: AiS
     }
   }
 
+  function startLocalInstall() {
+    setLocalMsg("已加入安装队列…");
+    try {
+      enqueueLocalLlmSetup({
+        presetId: selectedPresetId,
+        providerMode: providerMode === "external" ? "auto" : providerMode,
+        onComplete: () => {
+          setLocalMsg("本地文本/翻译模型已就绪");
+          refreshLocal();
+        },
+      });
+    } catch (err) {
+      setLocalMsg(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   return (
     <section className="ad-panel ad-setting-block">
-      <h3 className="mb-3 text-[14px] font-medium">AI 助手</h3>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-[14px] font-medium">AI 助手与翻译引擎</h3>
+        <span className="ad-chip">
+          {localStatus?.running
+            ? `本地运行中 :${localStatus.port}`
+            : localStatus?.ready
+              ? "本地模型就绪"
+              : aiExternalReady(ai)
+                ? "外部接口就绪"
+                : "待配置"}
+        </span>
+      </div>
+
       <label className="ad-field">
-        <span>API 地址</span>
-        <Input
-          value={ai.baseUrl}
-          placeholder="https://api.openai.com/v1 或任意 OpenAI 兼容服务"
-          onChange={(e) => props.onChange({ ...ai, baseUrl: e.target.value })}
+        <span>运行模式（控制歌词/台词翻译与 AI 助手来源）</span>
+        <AppSelect
+          value={providerMode}
+          onValueChange={(v) => props.onChange({ ...ai, providerMode: v as AiSettings["providerMode"] })}
+          items={[
+            { value: "auto", label: "自动选择（已填外部/Ollama 用外部，否则自动用免费本地模型）" },
+            { value: "local", label: "仅用免费内置本地模型（全程零 API 费用）" },
+            { value: "external", label: "仅用下方外部 / Ollama 接口" },
+          ]}
         />
       </label>
-      <label className="ad-field mt-3">
-        <span>API 密钥</span>
-        <Input
-          type="password"
-          value={ai.apiKey}
-          placeholder="sk-…"
-          onChange={(e) => props.onChange({ ...ai, apiKey: e.target.value })}
-        />
-      </label>
+
+      <div className="mt-3 rounded-[8px] border border-border bg-surface/60 p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Cpu className="size-4 text-primary" aria-hidden="true" />
+            <span className="text-[13px] font-medium">内置免费本地文本 / 翻译模型（llama.cpp）</span>
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            {localStatus?.runtimeInstalled
+              ? `引擎 ${localStatus.runtimeVersion || "已安装"} · ${localStatus.backend}`
+              : "引擎未安装（首次一键自动下载）"}
+          </span>
+        </div>
+        <p className="mb-3 text-[12px] text-muted-foreground">
+          无需填写付费 API 密钥。支持点击翻译或生成外语歌词后自动按需启动，并在闲置后自动释放显存。
+        </p>
+
+        <div className="grid gap-2.5">
+          <label className="ad-field">
+            <span>本地模型选择</span>
+            <AppSelect
+              value={selectedPresetId}
+              onValueChange={(v) => props.onChange({ ...ai, localModelId: v })}
+              items={(localStatus?.presets ?? []).map((p): { value: string; label: string; badge: SelectBadge } => ({
+                value: p.id,
+                label: `${p.name} · ${formatBytes(p.sizeBytes)}`,
+                badge: p.installed ? { label: "已安装", tone: "success" } : { label: "未安装", tone: "muted" },
+              }))}
+              placeholder="选择内置文本/翻译模型"
+            />
+          </label>
+          {selectedPreset && (
+            <p className="text-[11px] text-muted-foreground">
+              {selectedPreset.note}（目录：{selectedPreset.localPath}）
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="ad-field">
+              <span>本地推理后端</span>
+              <AppSelect
+                value={ai.localBackend ?? "auto"}
+                onValueChange={(v) => props.onChange({ ...ai, localBackend: v })}
+                items={[
+                  { value: "auto", label: "自动检测 GPU/CPU" },
+                  { value: "cuda", label: "CUDA" },
+                  { value: "vulkan", label: "Vulkan" },
+                  { value: "cpu", label: "纯 CPU（不占显存）" },
+                ]}
+              />
+            </label>
+            <label className="ad-field">
+              <span>闲置自动释放显存</span>
+              <AppSelect
+                value={String(ai.localIdleUnloadSec ?? 45)}
+                onValueChange={(v) => props.onChange({ ...ai, localIdleUnloadSec: Number(v) })}
+                items={[
+                  { value: "15", label: "15 秒后释放" },
+                  { value: "45", label: "45 秒后释放（推荐）" },
+                  { value: "180", label: "3 分钟后释放" },
+                  { value: "0", label: "保持常驻不自动释放" },
+                ]}
+              />
+            </label>
+          </div>
+
+          <label className="ad-field">
+            <span>或指定已有本地 .gguf 文件（可选，覆盖上方预设）</span>
+            <div className="flex gap-2">
+              <Input
+                value={ai.localCustomGguf ?? ""}
+                placeholder="留空则使用上方选择的内置模型"
+                onChange={(e) => props.onChange({ ...ai, localCustomGguf: e.target.value })}
+              />
+              <Button
+                variant="outline"
+                onClick={async () => {
+                  const picked = await native.pickFile("选择本地 .gguf 模型", [["GGUF 模型", ["gguf"]]]);
+                  if (picked) props.onChange({ ...ai, localCustomGguf: picked });
+                }}
+              >
+                <FolderOpen className="size-4" aria-hidden="true" />
+                浏览
+              </Button>
+            </div>
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Button onClick={startLocalInstall}>
+              <Download className="size-4" aria-hidden="true" />
+              {localStatus?.runtimeInstalled && selectedPreset?.installed
+                ? "校验本地部署"
+                : localStatus?.runtimeInstalled
+                  ? "下载所选模型"
+                  : "一键安装引擎并下载模型"}
+            </Button>
+            {localStatus?.ready && !localStatus.running && (
+              <Button
+                variant="outline"
+                disabled={localBusy}
+                onClick={() => {
+                  setLocalBusy(true);
+                  setLocalMsg("正在加载本地模型…");
+                  void native.ensureLocalLlmRunning()
+                    .then((ep) => {
+                      setLocalMsg(`已就绪：${ep.baseUrl}（${ep.backend}）`);
+                      refreshLocal();
+                    })
+                    .catch((err) => setLocalMsg(err instanceof Error ? err.message : String(err)))
+                    .finally(() => setLocalBusy(false));
+                }}
+              >
+                {localBusy ? <Loader2 className="animate-spin" aria-hidden="true" /> : <PlugZap className="size-4" aria-hidden="true" />}
+                启动预热
+              </Button>
+            )}
+            {localStatus?.running && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  void native.stopLocalLlm().then(() => {
+                    setLocalMsg("已停止本地模型并释放显存");
+                    refreshLocal();
+                  });
+                }}
+              >
+                <Square className="size-3.5" aria-hidden="true" />
+                释放显存
+              </Button>
+            )}
+          </div>
+          {(localMsg || localStatus?.lastError) && (
+            <p className="text-[12px] text-secondary">{localMsg || localStatus?.lastError}</p>
+          )}
+        </div>
+      </div>
+
+      <div className="mt-4 border-t border-border pt-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="text-[13px] font-medium">外部 / 本机 OpenAI 兼容接口（可选）</span>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              props.onChange({
+                ...ai,
+                baseUrl: "http://127.0.0.1:11434/v1",
+                apiKey: "",
+              })
+            }
+          >
+            填入 Ollama 默认地址
+          </Button>
+        </div>
+        <label className="ad-field">
+          <span>API 地址</span>
+          <Input
+            value={ai.baseUrl}
+            placeholder="http://127.0.0.1:11434/v1（Ollama 免密钥）或 https://api.openai.com/v1"
+            onChange={(e) => props.onChange({ ...ai, baseUrl: e.target.value })}
+          />
+        </label>
+        <label className="ad-field mt-3">
+          <span>API 密钥（本机 Ollama / LM Studio 可留空）</span>
+          <Input
+            type="password"
+            value={ai.apiKey}
+            placeholder="本机服务可留空；远程服务填 sk-…"
+            onChange={(e) => props.onChange({ ...ai, apiKey: e.target.value })}
+          />
+        </label>
+      </div>
       <label className="ad-field mt-3">
         <span>模型</span>
         <div className="flex gap-2">

@@ -1,4 +1,4 @@
-import { aiChatReady, chatComplete, type ChatMessage } from "./llm";
+import { chatComplete, resolveEffectiveAi, type ChatMessage } from "./llm";
 import { AppError } from "./native";
 import type { Settings } from "./types";
 import { normalizeVoiceLanguage, VOICE_LANGUAGE_PRESETS, voiceLanguageLabel } from "./voiceCard";
@@ -115,21 +115,14 @@ export async function translateSpeechScript(opts: {
       operation: "translateSpeechScript",
     });
   }
-  if (!aiChatReady(opts.settings.ai)) {
-    throw new AppError({
-      category: "operational",
-      code: "ai_not_configured",
-      message: "快捷翻译需要先配置大模型：请到 设置 → AI 填写接口地址、密钥和模型名。",
-      operation: "translateSpeechScript",
-    });
-  }
+  const effectiveAi = await resolveEffectiveAi(opts.settings);
   const messages = buildSpeechTranslateMessages({
     text: source,
     targetLanguage: target.code,
     tone: opts.tone,
     voiceDescription: opts.voiceDescription,
   });
-  const raw = await chatComplete(opts.settings.ai, messages, opts.signal, 90_000);
+  const raw = await chatComplete(effectiveAi, messages, opts.signal, 90_000);
   const cleaned = cleanTranslatedScript(raw);
   if (!cleaned) {
     throw new AppError({
@@ -139,5 +132,5 @@ export async function translateSpeechScript(opts: {
       operation: "translateSpeechScript",
     });
   }
-  return { text: cleaned, target, model: opts.settings.ai.model };
+  return { text: cleaned, target, model: effectiveAi.model };
 }

@@ -89,6 +89,51 @@ export interface AiSettings {
   thinkingDisplay: "hidden" | "collapsed" | "inline";
   reasoningLevel: "none" | "off" | "low" | "medium" | "high";
   reasoningParam: "effort" | "thinking" | "budget";
+  providerMode?: "auto" | "local" | "external";
+  localModelId?: string;
+  localCustomGguf?: string;
+  localBackend?: string;
+  localIdleUnloadSec?: number;
+}
+
+export interface LocalLlmPreset {
+  id: string;
+  name: string;
+  repo: string;
+  filename: string;
+  sizeBytes: number;
+  recommended: boolean;
+  note: string;
+  tags: string[];
+  installed: boolean;
+  localPath: string;
+  downloadUrl: string;
+}
+
+export interface LocalLlmStatus {
+  ready: boolean;
+  runtimeInstalled: boolean;
+  runtimeDir: string;
+  serverExe: string;
+  runtimeVersion: string;
+  running: boolean;
+  healthy: boolean;
+  port: number | null;
+  pid: number | null;
+  activeModelId: string;
+  activeModelPath: string;
+  backend: string;
+  presets: LocalLlmPreset[];
+  lastError: string | null;
+}
+
+export interface LocalLlmEndpoint {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  port: number;
+  pid: number | null;
+  backend: string;
 }
 
 export interface McpSettings {

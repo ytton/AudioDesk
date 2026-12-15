@@ -26,6 +26,16 @@ const state = vi.hoisted(() => ({
   probeVersion: "v0.9.2",
   latestTag: "v0.9.2",
   serviceRunning: true,
+  ai: {
+    baseUrl: "",
+    apiKey: "",
+    model: "",
+    providerMode: "auto" as const,
+    localModelId: "qwen2_5_3b_q4_k_m",
+    localBackend: "auto",
+    localIdleUnloadSec: 45,
+  },
+  localLlmInstalled: false,
 }));
 
 vi.mock("./queue", () => ({
@@ -61,11 +71,47 @@ vi.mock("./native", () => ({
       paths: { modelsRoot: "C:\\models", resultsDir: "C:\\results", voiceDir: "C:\\voices" },
       engine: { installRoot: state.engineInstallRoot, activeVersionDir: state.activeVersionDir, backend: state.engineBackend },
       modelDefaults: { ...state.modelDefaults },
+      ai: { ...state.ai },
     }),
-    saveSettings: vi.fn(async (next: { modelDefaults?: Record<string, string> }) => {
+    saveSettings: vi.fn(async (next: { modelDefaults?: Record<string, string>; ai?: typeof state.ai }) => {
       state.modelDefaults = { ...(next.modelDefaults ?? {}) };
+      if (next.ai) state.ai = { ...state.ai, ...next.ai };
       return next;
     }),
+    localLlmStatus: vi.fn(async () => ({
+      ready: state.localLlmInstalled,
+      runtimeInstalled: state.localLlmInstalled,
+      runtimeDir: "C:\\engines\\_llama_server",
+      serverExe: state.localLlmInstalled ? "C:\\engines\\_llama_server\\llama-server.exe" : "",
+      runtimeVersion: state.localLlmInstalled ? "b13331" : "",
+      running: false,
+      healthy: false,
+      port: null,
+      pid: null,
+      activeModelId: state.ai.localModelId,
+      activeModelPath: state.localLlmInstalled ? "C:\\models\\_local_llm\\qwen2.5-3b-instruct-q4_k_m.gguf" : "",
+      backend: "cuda",
+      presets: [
+        {
+          id: "qwen2_5_3b_q4_k_m",
+          name: "Qwen2.5 3B Instruct (Q4_K_M)",
+          repo: "Qwen/Qwen2.5-3B-Instruct-GGUF",
+          filename: "qwen2.5-3b-instruct-q4_k_m.gguf",
+          sizeBytes: 2_104_932_768,
+          recommended: true,
+          note: "推荐",
+          tags: ["推荐"],
+          installed: state.localLlmInstalled,
+          localPath: "C:\\models\\_local_llm\\qwen2.5-3b-instruct-q4_k_m.gguf",
+          downloadUrl: "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+        },
+      ],
+      lastError: null,
+    })),
+    installLocalLlmRuntime: vi.fn(async () => "b13331"),
+    downloadLocalLlmModel: vi.fn(async () => "C:\\models\\_local_llm\\qwen2.5-3b-instruct-q4_k_m.gguf"),
+    cancelLocalLlmDownload: vi.fn(async () => {}),
+    stopLocalLlm: vi.fn(async () => {}),
     serviceStatus: async () => ({
       lifecycle: state.serviceRunning ? "ready" : "stopped",
       healthy: state.serviceRunning,
@@ -314,6 +360,16 @@ beforeEach(() => {
   state.probeVersion = "v0.9.2";
   state.latestTag = "v0.9.2";
   state.serviceRunning = true;
+  state.ai = {
+    baseUrl: "",
+    apiKey: "",
+    model: "",
+    providerMode: "auto",
+    localModelId: "qwen2_5_3b_q4_k_m",
+    localBackend: "auto",
+    localIdleUnloadSec: 45,
+  };
+  state.localLlmInstalled = false;
 });
 
 describe("aiToolDescriptors", () => {
@@ -910,5 +966,33 @@ Z|
     expect(reset.ok).toBe(true);
     expect(reset.value).toMatchObject({ operation: "sfx", defaultPackageId: null, mode: "auto" });
     expect(state.modelDefaults.sfx).toBe("");
+  });
+
+  it("get_local_llm_status 与 setup_local_llm 支持查看、入队安装与切换免费本地模型", async () => {
+    const before = await executeAiTool("get_local_llm_status", {});
+    expect(before.ok).toBe(true);
+    expect(before.value).toMatchObject({
+      ready: false,
+      providerMode: "auto",
+      localModelId: "qwen2_5_3b_q4_k_m",
+    });
+
+    const install = await executeAiTool("setup_local_llm", { action: "install" });
+    expect(install.ok).toBe(true);
+    expect(install.value).toMatchObject({
+      alreadyInstalled: false,
+      model: "qwen2_5_3b_q4_k_m",
+      status: "queued",
+    });
+
+    state.localLlmInstalled = true;
+    const ready = await executeAiTool("setup_local_llm", { action: "install", providerMode: "local" });
+    expect(ready.ok).toBe(true);
+    expect(ready.value).toMatchObject({ alreadyInstalled: true, status: "completed" });
+    expect(state.ai.providerMode).toBe("local");
+
+    const released = await executeAiTool("setup_local_llm", { action: "release" });
+    expect(released.ok).toBe(true);
+    expect(released.value).toMatchObject({ action: "release", released: true });
   });
 });

@@ -71,9 +71,11 @@ fn client(timeout: Duration) -> CmdResult<reqwest::Client> {
 
 async fn get_models(base_url: &str, api_key: &str) -> CmdResult<Vec<String>> {
     let client = client(Duration::from_secs(30))?;
-    let resp = client
-        .get(join_url(base_url, "models"))
-        .bearer_auth(api_key)
+    let mut req = client.get(join_url(base_url, "models"));
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+    let resp = req
         .send()
         .await
         .map_err(|e| CommandError::operational("network", format!("请求失败：{e}"), "ai_models"))?;
@@ -252,10 +254,11 @@ pub async fn chat_stream(
         }
     }
     let client = client(Duration::from_secs(300))?;
-    let resp = client
-        .post(join_url(&req.base_url, "chat/completions"))
-        .bearer_auth(&req.api_key)
-        .json(&body)
+    let mut http_req = client.post(join_url(&req.base_url, "chat/completions")).json(&body);
+    if !req.api_key.trim().is_empty() {
+        http_req = http_req.bearer_auth(req.api_key.trim());
+    }
+    let resp = http_req
         .send()
         .await
         .map_err(|e| {

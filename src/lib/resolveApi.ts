@@ -22,7 +22,7 @@ import {
   parseStructure,
   structureToMap,
 } from "./musicSemantics";
-import { aiChatReady, chatComplete } from "./llm";
+import { chatComplete, resolveEffectiveAi } from "./llm";
 import { queue } from "./queue";
 import { bytesToBase64, encodePcm16Wav } from "./record";
 import type { AppTask, Settings } from "./types";
@@ -349,9 +349,7 @@ async function runResolveMusicMapJob(
   settings: Settings,
 ): Promise<Partial<AppTask>> {
   const snap = task.snapshot as unknown as ResolveTaskSnapshot;
-  if (!aiChatReady(settings.ai)) {
-    throwOp("input", "还没有配置大模型：请到 设置 → AI 填写接口地址、密钥和模型名", "runResolveMusicMap");
-  }
+  const effectiveAi = await resolveEffectiveAi(settings);
   const sepPackageId = String(snap.sepPackageId || "");
   const asrPackageId = String(snap.asrPackageId || "");
   if (!sepPackageId || !asrPackageId) {
@@ -507,14 +505,14 @@ async function runResolveMusicMapJob(
       barSeconds: tempo.barSeconds,
       windows,
     });
-    let text = await chatComplete(settings.ai, messages, signal);
+    let text = await chatComplete(effectiveAi, messages, signal);
     let structure;
     try {
       structure = parseStructure(text, { duration, barSeconds: tempo.barSeconds, windows });
     } catch {
       progress("大模型输出不是有效 JSON，重试一次…");
       text = await chatComplete(
-        settings.ai,
+        effectiveAi,
         [
           ...messages,
           { role: "assistant", content: text.slice(0, 2000) },

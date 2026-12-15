@@ -10,6 +10,7 @@ import { enqueueEngineInstall, hasActiveQueueTasks, notifySettingsChanged } from
 import { engineVersionKey, pickEngineUpdateDest, sameEnginePath } from "./engineUpdate";
 import { executeAudio, executeMusic, executeScoreTranscription, executeSfx, executeSpeech } from "./jobs";
 import { MODEL_OPERATIONS, modelsForOperation, operationPackage } from "./modelDefaults";
+import { enqueueLocalLlmSetup } from "./localLlmInstall";
 import { enqueueModelDownload } from "./modelDownloads";
 import { SHEETSAGE2_PACKAGE_ID } from "./musicCover";
 import { AppError, native } from "./native";
@@ -304,6 +305,30 @@ export function aiToolDescriptors(): AiToolDef[] {
           reset: { type: "boolean", description: "可选，设为 true 时清除默认指定、恢复自动选择已安装模型" },
         },
         required: ["operation"],
+      },
+    },
+    {
+      name: "get_local_llm_status",
+      description: "查看内置免费本地文本/翻译引擎（llama-server）与轻量化 GGUF 模型（如 Qwen2.5-3B、HY-MT1.5 翻译）的安装与运行状态。内置本地模型安装后，歌词双语翻译、台词快捷翻译和 AI 助手均可零收费运行，无需外部 API Key。",
+      inputSchema: { type: "object", properties: {}, required: [] },
+    },
+    {
+      name: "setup_local_llm",
+      description: "自动安装、配置或释放内置免费本地文本/翻译模型（llama-server + GGUF）：支持 action=install 一键从国内镜像下载引擎与模型（默认推荐 qwen2_5_3b_q4_k_m）、set_mode 切换运行模式/后端/闲置释放时间、release 立即停止并释放显存。install 会入队，返回 taskId 后用 get_task 轮询直到 completed。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: ["install", "set_mode", "release"],
+            description: "install 下载并启用引擎与模型；set_mode 更改运行模式或参数；release 停止并释放显存",
+          },
+          model: { type: "string", description: "可选，预设模型 ID（qwen2_5_3b_q4_k_m / qwen2_5_1_5b_q4_k_m / hy_mt1_5_1_8b_q8_0 / hy_mt1_5_1_8b_q4_k_m）" },
+          providerMode: { type: "string", enum: ["auto", "local", "external"], description: "可选，运行模式：auto（未配外网用本地）/ local（仅用本地）/ external（仅外部）" },
+          backend: { type: "string", enum: ["auto", "cuda", "vulkan", "cpu"], description: "可选，本地文本引擎后端（cuda / vulkan / cpu / auto）" },
+          idleUnloadSec: { type: "number", description: "可选，闲置自动释放显存秒数（默认 45，0 表示常驻）" },
+        },
+        required: ["action"],
       },
     },
     {
@@ -676,6 +701,8 @@ export function toolLabel(name: string): string {
     manage_engine: "管理引擎",
     get_default_models: "查看默认模型",
     set_default_model: "设置默认模型",
+    get_local_llm_status: "查看本地文本模型",
+    setup_local_llm: "部署本地文本模型",
     list_voices: "查看音色",
     add_voice: "添加音色",
     save_voice_card: "制作音色卡",
@@ -1230,6 +1257,100 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             installed: isInstalled,
             ...(isInstalled ? {} : { note: `该默认模型包尚未下载，可调用 download_model(model="${resolved.pkg.id}") 下载。` }),
           },
+        };
+      }
+      case "get_local_llm_status": {
+        const [settings, status] = await Promise.all([native.getSettings(), native.localLlmStatus()]);
+        return {
+          ok: true,
+          value: {
+            providerMode: settings.ai.providerMode ?? "auto",
+            localModelId: settings.ai.localModelId || "qwen2_5_3b_q4_k_m",
+            localBackend: settings.ai.localBackend || "auto",
+            localIdleUnloadSec: settings.ai.localIdleUnloadSec ?? 45,
+            preferChinaMirror: settings.preferChinaMirror !== false,
+            ...status,
+          },
+        };
+      }
+      case "setup_local_llm": {
+        const action = str(args.action);
+        const settings = await native.getSettings();
+        if (action === "release") {
+          await native.stopLocalLlm();
+          return { ok: true, value: { action, released: true } };
+        }
+        const nextAi = {
+          ...settings.ai,
+          ...(str(args.model) ? { localModelId: str(args.model) } : {}),
+          ...(str(args.providerMode) ? { providerMode: str(args.providerMode) as Settings["ai"]["providerMode"] } : {}),
+          ...(str(args.backend) ? { localBackend: str(args.backend) } : {}),
+          ...(num(args.idleUnloadSec) != null && num(args.idleUnloadSec)! >= 0
+            ? { localIdleUnloadSec: Math.round(num(args.idleUnloadSec)!) }
+            : {}),
+        };
+        if (action === "set_mode") {
+          await native.saveSettings({ ...settings, ai: nextAi });
+          notifySettingsChanged();
+          return { ok: true, value: { action, ai: nextAi } };
+        }
+        if (action === "install") {
+          const st = await native.localLlmStatus();
+          const presetId = str(args.model) || nextAi.localModelId || "qwen2_5_3b_q4_k_m";
+          const preset = st.presets.find((p) => p.id === presetId);
+          if (!preset) {
+            return {
+              ok: false,
+              error: `未知内置本地文本模型「${presetId}」，可选：${st.presets.map((p) => p.id).join(" / ")}。`,
+            };
+          }
+          if (st.runtimeInstalled && preset.installed) {
+            await native.saveSettings({
+              ...settings,
+              ai: {
+                ...nextAi,
+                localModelId: presetId,
+                providerMode: nextAi.providerMode === "external" ? "auto" : (nextAi.providerMode || "auto"),
+              },
+            });
+            notifySettingsChanged();
+            return {
+              ok: true,
+              value: {
+                alreadyInstalled: true,
+                status: "completed",
+                model: presetId,
+                localPath: preset.localPath,
+              },
+            };
+          }
+          if (
+            str(args.backend) ||
+            str(args.providerMode) ||
+            (num(args.idleUnloadSec) != null && num(args.idleUnloadSec)! >= 0)
+          ) {
+            await native.saveSettings({ ...settings, ai: nextAi });
+          }
+          const task = enqueueLocalLlmSetup({
+            presetId,
+            providerMode: (str(args.providerMode) as Settings["ai"]["providerMode"]) || undefined,
+          });
+          return {
+            ok: true,
+            value: {
+              alreadyInstalled: false,
+              taskId: task.id,
+              status: task.status,
+              title: task.title,
+              model: presetId,
+              sizeBytes: preset.sizeBytes,
+              note: "内置本地文本模型部署任务已入队（优先国内镜像下载），请用 get_task 轮询直到 completed。",
+            },
+          };
+        }
+        return {
+          ok: false,
+          error: `未知操作「${action || "（空）"}」，支持 install / set_mode / release。`,
         };
       }
       case "list_voices": {

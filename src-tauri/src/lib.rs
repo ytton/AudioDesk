@@ -11,6 +11,7 @@ mod files;
 mod gguf;
 mod hardware;
 mod job;
+mod local_llm;
 mod lora_train;
 mod loras;
 mod mirrors;
@@ -165,6 +166,7 @@ pub struct AppState {
     pub mcp: mcp::McpState,
     pub mcp_tunnel: mcp_tunnel::McpTunnelState,
     pub lora_train: lora_train::LoraTrainManager,
+    pub local_llm: Arc<local_llm::LocalLlmState>,
     pub exiting: AtomicBool,
     pub tray_ok: AtomicBool,
 }
@@ -535,6 +537,7 @@ async fn ai_test_connection(
 
 #[tauri::command]
 async fn ai_chat(app: AppHandle, state: State<'_, AppState>, req: ai::AiChatRequest) -> CmdResult<()> {
+    let _local_guard = state.local_llm.track_request(&req.base_url);
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut active = state.cancel_ai.lock().unwrap();
@@ -546,6 +549,54 @@ async fn ai_chat(app: AppHandle, state: State<'_, AppState>, req: ai::AiChatRequ
     let result = ai::chat_stream(app, cancel, req).await;
     *state.cancel_ai.lock().unwrap() = None;
     result
+}
+
+#[tauri::command]
+fn local_llm_status(state: State<'_, AppState>) -> local_llm::LocalLlmStatus {
+    state.local_llm.status(&current_settings(&state))
+}
+
+#[tauri::command]
+async fn install_local_llm_runtime(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.local_llm.set_download_cancel(Some(cancel.clone()))?;
+    let settings = current_settings(&state);
+    let result = local_llm::install_runtime(app, settings, cancel).await;
+    let _ = state.local_llm.set_download_cancel(None);
+    result
+}
+
+#[tauri::command]
+async fn download_local_llm_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    preset_id: String,
+) -> CmdResult<String> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    state.local_llm.set_download_cancel(Some(cancel.clone()))?;
+    let settings = current_settings(&state);
+    let result = local_llm::download_preset_model(app, settings, preset_id, cancel).await;
+    let _ = state.local_llm.set_download_cancel(None);
+    result
+}
+
+#[tauri::command]
+fn cancel_local_llm_download(state: State<'_, AppState>) {
+    state.local_llm.cancel_active_download();
+}
+
+#[tauri::command]
+async fn ensure_local_llm_running(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> CmdResult<local_llm::LocalLlmEndpoint> {
+    let settings = current_settings(&state);
+    state.local_llm.ensure_running(app, settings).await
+}
+
+#[tauri::command]
+fn stop_local_llm(app: AppHandle, state: State<'_, AppState>) {
+    state.local_llm.stop(Some(&app));
 }
 
 #[tauri::command]
@@ -1111,6 +1162,7 @@ async fn request_exit(app: AppHandle, state: State<'_, AppState>, force: bool) -
     let _ = force;
     state.exiting.store(true, Ordering::Relaxed);
     state.lora_train.cancel();
+    state.local_llm.stop(Some(&app));
     let _ = state.service.stop(&app);
     app.exit(0);
     Ok(())
@@ -1331,6 +1383,7 @@ pub fn run() {
             mcp: mcp::McpState::new(),
             mcp_tunnel: mcp_tunnel::McpTunnelState::default(),
             lora_train: lora_train::LoraTrainManager::new(),
+            local_llm: local_llm::LocalLlmState::new(),
             exiting: AtomicBool::new(false),
             tray_ok: AtomicBool::new(false),
         })
@@ -1355,6 +1408,12 @@ pub fn run() {
             ai_test_connection,
             ai_chat,
             ai_chat_cancel,
+            local_llm_status,
+            install_local_llm_runtime,
+            download_local_llm_model,
+            cancel_local_llm_download,
+            ensure_local_llm_running,
+            stop_local_llm,
             mcp_bridge_complete,
             mcp_status,
             mcp_tunnel_status,
@@ -1509,6 +1568,7 @@ pub fn run() {
                 state.mcp_tunnel.stop_now();
                 if !state.exiting.load(Ordering::Relaxed) {
                     state.exiting.store(true, Ordering::Relaxed);
+                    state.local_llm.stop(None);
                     let _ = state.service.stop(app);
                 }
             }

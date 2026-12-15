@@ -41,6 +41,7 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
    - 先调用 `list_models()` 查看当前各能力已安装的模型；**不要未询问就直接全量下载所有大模型**。
    - 向我展示当前已安装的模型（如为空则提示尚未安装），并**主动反问我本次打算使用哪些功能**（可多选，例如：1. 文字配音与声音克隆 `tts`/`clone`；2. AI 音色设计 `design`；3. YuE2 音乐生成/纯音乐/翻唱 `music`；4. 音效生成 `sfx`；5. 语音转录 `asr` / 人声伴奏分离 `separate` / 降噪增强 `enhance` / 声音转换 `vc`）。
    - 根据我的选择，结合刚才 `get_engine_status` 返回的硬件信息（GPU 显存大小、CUDA/CPU 后端）与 `list_models(operation=...)` 中的包体积和 `recommendedPackage`，挑选**最合适该硬件与画质/速度平衡的模型与量化包**（说明推荐理由并优先选推荐包；如果选中翻唱/转谱记得同步检查 `sheetsage2_orig`），调用 `download_model(model: "<packageId>")`（默认优先走 `hf-mirror.com` 国内镜像，失败自动回退官方源）并用 `get_task(taskId)` 轮询进度直到 `completed`。
+   - 同时可询问我是否需要开通**免付费 API 的本地歌词/台词翻译模型**（如 `qwen2_5_3b_q4_k_m` 约 2 GB 或混元翻译 `hy_mt1_5_1_8b_q4_k_m` 约 1 GB）；需要的话可调用 `setup_local_llm(action: "install")` 自动部署，用完闲置会自动释放显存。
    - 下载完成后，可调用 `set_default_model(operation: "...", model: "<packageId>")` 将其设为对应功能的默认模型（用 `get_default_models()` 核对）。
 
 6. 任务执行规范与最终汇报
@@ -56,7 +57,7 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
 - **MCP 通用 JSON 配置**（配置读取自 `%LOCALAPPDATA%\AudioDesk\config.json` 的 `mcp` 字段）：
   - `type`: `"http"`，`url`: `"http://127.0.0.1:8788/mcp"`（局域网访问需在 `headers.Authorization` 填 `Bearer <mcp.accessToken>`）。
 - **全部 28 个 MCP 工具**：
-  - 引擎与配置：`app_status`、`get_engine_status`、`update_engine`、`manage_engine`、`list_models`、`download_model`、`get_default_models`、`set_default_model`
+  - 引擎与配置：`app_status`、`get_engine_status`、`update_engine`、`manage_engine`、`list_models`、`download_model`、`get_default_models`、`set_default_model`、`get_local_llm_status`、`setup_local_llm`
   - 语音与音色：`list_voices`、`add_voice`、`save_voice_card`、`update_voice`、`export_voice_card`、`delete_voice`、`submit_tts`、`submit_voice_design`
   - 音效与音乐：`submit_sfx`、`get_music_generation_guide`、`list_loras`、`submit_music`、`transcribe_music_score`、`edit_music_score`
   - 音频处理与队列：`submit_transcription`、`submit_audio_enhance`、`submit_audio_separation`、`submit_voice_conversion`、`get_task`、`list_tasks`

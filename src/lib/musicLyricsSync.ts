@@ -1,7 +1,7 @@
 import { ensureMonoWav } from "./audioPrep";
 import { packageById, recommendedPackage } from "./catalog";
 import { ensureEngineReady, ensureLoaded, enginePost, packageIsInstalled, unloadAll, winToPosix, withEngineSession } from "./engineApi";
-import { aiChatReady, chatComplete, type ChatMessage } from "./llm";
+import { chatComplete, resolveEffectiveAi, type ChatMessage } from "./llm";
 import { loadMonoSamples } from "./mediaAudio";
 import { modelsForOperation } from "./modelDefaults";
 import { formatRecognizedLyrics, transcriptionText } from "./musicAnalysis";
@@ -1310,14 +1310,7 @@ export async function translateLyricsToChinese(opts: {
   if (!lines.length) {
     return { lines, translatedCount: 0, model: settings.ai.model };
   }
-  if (!aiChatReady(settings.ai)) {
-    throw new AppError({
-      category: "operational",
-      code: "ai_not_configured",
-      message: "翻译歌词需要先配置大模型：请到 设置 → AI 填写接口地址、密钥和模型名。",
-      operation: "translateLyrics",
-    });
-  }
+  const effectiveAi = await resolveEffectiveAi(settings);
 
   const batchSize = 45;
   const totalBatches = Math.ceil(lines.length / batchSize);
@@ -1329,13 +1322,13 @@ export async function translateLyricsToChinese(opts: {
     const slice = lines.slice(start, start + batchSize).map((line) => line.text);
     onStage?.(totalBatches > 1 ? `正在翻译歌词（${b + 1}/${totalBatches}）…` : "正在生成中文双语歌词…");
     const messages = buildTranslationMessages(slice, title, style);
-    let raw = await chatComplete(settings.ai, messages, signal);
+    let raw = await chatComplete(effectiveAi, messages, signal);
     let parsed = parseLyricsTranslationResponse(raw, slice);
     if (!parsed) {
       if (signal?.cancelled()) throw cancelledLyricError("translateLyrics");
       onStage?.("正在整理翻译格式…");
       raw = await chatComplete(
-        settings.ai,
+        effectiveAi,
         [
           ...messages,
           { role: "assistant", content: raw.slice(0, 2000) },
@@ -1367,7 +1360,7 @@ export async function translateLyricsToChinese(opts: {
     if (trans) translatedCount += 1;
     return { ...line, translation: trans };
   });
-  return { lines: nextLines, translatedCount, model: settings.ai.model };
+  return { lines: nextLines, translatedCount, model: effectiveAi.model };
 }
 
 export const MOSS_TRANSCRIBE_FAMILY = "moss_transcribe_diarize";

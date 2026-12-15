@@ -129,6 +129,12 @@ export const native = {
     tools?: unknown[];
   }) => call<void>("ai_chat", { req }),
   aiChatCancel: () => call<void>("ai_chat_cancel"),
+  localLlmStatus: () => call<import("./types").LocalLlmStatus>("local_llm_status"),
+  installLocalLlmRuntime: () => call<string>("install_local_llm_runtime"),
+  downloadLocalLlmModel: (presetId: string) => call<string>("download_local_llm_model", { presetId }),
+  cancelLocalLlmDownload: () => call<void>("cancel_local_llm_download"),
+  ensureLocalLlmRunning: () => call<import("./types").LocalLlmEndpoint>("ensure_local_llm_running"),
+  stopLocalLlm: () => call<void>("stop_local_llm"),
   mcpBridgeComplete: (id: number, result: { ok: boolean; value?: unknown; error?: string }) =>
     call<boolean>("mcp_bridge_complete", { id, result }),
   mcpStatus: () => call<{ running: boolean; port: number | null; error: string | null; host?: string | null }>("mcp_status"),

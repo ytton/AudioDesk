@@ -1,5 +1,5 @@
 import { AppError, native, onEvent } from "./native";
-import type { AiSettings } from "./types";
+import type { AiSettings, Settings } from "./types";
 
 interface AiChatEvent {
   requestId: string;
@@ -14,8 +14,70 @@ export interface ChatMessage {
   content: string;
 }
 
-export function aiChatReady(ai: AiSettings | undefined): boolean {
-  return Boolean(ai?.baseUrl?.trim() && ai?.apiKey?.trim() && ai?.model?.trim());
+export function isLocalBaseUrl(baseUrl: string | undefined): boolean {
+  const raw = (baseUrl ?? "").trim().toLowerCase();
+  if (!raw) return false;
+  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:\/|$)/.test(raw);
+}
+
+export function aiExternalReady(ai: AiSettings | undefined): boolean {
+  if (!ai?.baseUrl?.trim() || !ai?.model?.trim()) return false;
+  return Boolean(ai.apiKey?.trim() || isLocalBaseUrl(ai.baseUrl));
+}
+
+export function aiChatReady(ai: AiSettings | undefined, localReady = false): boolean {
+  const mode = ai?.providerMode ?? "auto";
+  if (mode === "local") return localReady;
+  if (mode === "external") return aiExternalReady(ai);
+  return aiExternalReady(ai) || localReady;
+}
+
+/**
+ * 解析当前应使用的文本/翻译 AI 接口：
+ * - 若外部/本机 Ollama 已配置且非强制仅本地，直接返回原配置；
+ * - 否则自动按需拉起内置本地 llama-server，实现零 API 费用运行。
+ */
+export async function resolveEffectiveAi(settings: Settings): Promise<AiSettings> {
+  const ai = settings.ai;
+  const mode = ai?.providerMode ?? "auto";
+  if (mode !== "local" && aiExternalReady(ai)) {
+    return ai;
+  }
+  if (mode === "external") {
+    throw new AppError({
+      category: "operational",
+      code: "ai_not_configured",
+      message: "还没有配置外部大模型：请到 设置 → AI 助手 填写接口地址与模型名，或切换为「自动 / 本地模型」。",
+      operation: "chatComplete",
+    });
+  }
+  const statusFn = typeof native.localLlmStatus === "function" ? native.localLlmStatus : null;
+  const ensureFn = typeof native.ensureLocalLlmRunning === "function" ? native.ensureLocalLlmRunning : null;
+  if (!statusFn || !ensureFn) {
+    throw new AppError({
+      category: "operational",
+      code: "ai_not_configured",
+      message: "还没有配置大模型：请到 设置 → AI 助手 一键安装内置本地模型，或填写外部/本机 Ollama 接口。",
+      operation: "chatComplete",
+    });
+  }
+  const st = await statusFn().catch(() => null);
+  if (!st?.ready) {
+    throw new AppError({
+      category: "operational",
+      code: "ai_not_configured",
+      message: "还没有可用的文本大模型：请到 设置 → AI 助手 点击「一键安装本地模型」（零费用），或填写外部 API。",
+      operation: "chatComplete",
+    });
+  }
+  const endpoint = await ensureFn();
+  return {
+    ...ai,
+    baseUrl: endpoint.baseUrl,
+    apiKey: endpoint.apiKey,
+    model: endpoint.model,
+    reasoningLevel: "none",
+  };
 }
 
 /**

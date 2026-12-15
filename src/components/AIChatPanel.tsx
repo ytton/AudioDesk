@@ -4,8 +4,10 @@ import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
 import { chatSession, type ChatMessage, type ToolRun } from "@/lib/chatSession";
 import { aiToolDescriptors, executeAiTool, openAiTools, toolLabel } from "@/lib/aiTools";
+import { SETTINGS_CHANGED_EVENT } from "@/lib/engineInstall";
+import { aiChatReady, aiExternalReady, resolveEffectiveAi } from "@/lib/llm";
 import { native, onEvent } from "@/lib/native";
-import type { AiSettings, Settings } from "@/lib/types";
+import type { AiSettings, LocalLlmStatus, Settings } from "@/lib/types";
 
 interface AiChatEvent {
   requestId: string;
@@ -62,6 +64,7 @@ export function AIChatPanel(props: {
   const [busy, setBusy] = useState(false);
   const [activeId, setActiveId] = useState("");
   const [levelOpen, setLevelOpen] = useState(false);
+  const [localStatus, setLocalStatus] = useState<LocalLlmStatus | null>(null);
   const requestIdRef = useRef("");
   const activeDisplayRef = useRef("");
   const doneWaitersRef = useRef(new Map<string, (e: AiChatEvent) => void>());
@@ -166,7 +169,24 @@ export function AIChatPanel(props: {
     };
   }, [levelOpen]);
 
-  const configured = !!ai.baseUrl && !!ai.apiKey && !!ai.model;
+  useEffect(() => {
+    let active = true;
+    const load = () => {
+      void native.localLlmStatus().then((st) => {
+        if (active) setLocalStatus(st);
+      }).catch(() => undefined);
+    };
+    load();
+    window.addEventListener(SETTINGS_CHANGED_EVENT, load);
+    return () => {
+      active = false;
+      window.removeEventListener(SETTINGS_CHANGED_EVENT, load);
+    };
+  }, [props.settings]);
+
+  const configured = aiChatReady(ai, Boolean(localStatus?.ready));
+  const usingLocalModel = (ai.providerMode === "local" || (!aiExternalReady(ai) && ai.providerMode !== "external")) && Boolean(localStatus?.ready);
+  const activeModelLabel = usingLocalModel ? `${localStatus?.activeModelId || "本地模型"} (免费本地)` : ai.model;
   const level = ai.reasoningLevel === "none" ? "off" : ai.reasoningLevel;
   const levelLabel = ([["off", "关闭"], ["low", "低"], ["medium", "中"], ["high", "高"]] as const).find(([v]) => v === level)?.[1] ?? "关闭";
 
@@ -241,6 +261,18 @@ export function AIChatPanel(props: {
    * 展示上整个回合复用同一条助手消息；baseHistory 不含该占位消息。
    */
   async function runTurn(baseHistory: ChatMessage[], replyId: string) {
+    let effectiveAi: AiSettings;
+    try {
+      effectiveAi = await resolveEffectiveAi(props.settings);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      patchMessage(replyId, (m) => ({ error: true, content: m.content || msg }));
+      requestIdRef.current = "";
+      activeDisplayRef.current = "";
+      setBusy(false);
+      setActiveId("");
+      return;
+    }
     let round = 0;
     while (round < MAX_TOOL_ROUNDS) {
       const subId = `${replyId}#${round++}`;
@@ -253,14 +285,14 @@ export function AIChatPanel(props: {
       try {
         await native.aiChat({
           requestId: subId,
-          baseUrl: ai.baseUrl,
-          apiKey: ai.apiKey,
-          model: ai.model,
+          baseUrl: effectiveAi.baseUrl,
+          apiKey: effectiveAi.apiKey,
+          model: effectiveAi.model,
           messages: trimPayload(payload),
-          maxOutput: Math.max(1, ai.maxOutputTokens),
-          reasoningLevel: ai.reasoningLevel,
-          reasoningParam: ai.reasoningParam,
-          ...(ai.toolsEnabled ? { tools: openAiTools() } : {}),
+          maxOutput: Math.max(1, effectiveAi.maxOutputTokens),
+          reasoningLevel: effectiveAi.reasoningLevel,
+          reasoningParam: effectiveAi.reasoningParam,
+          ...(effectiveAi.toolsEnabled ? { tools: openAiTools() } : {}),
         });
       } catch (err) {
         failed = err instanceof Error ? err.message : String(err);
@@ -368,7 +400,7 @@ export function AIChatPanel(props: {
               </span>
             )}
           </p>
-          <p className="truncate text-[11px] leading-tight text-muted-foreground">{configured ? ai.model : "未配置模型"}</p>
+          <p className="truncate text-[11px] leading-tight text-muted-foreground">{configured ? activeModelLabel : "未配置模型"}</p>
         </div>
         <Button variant="ghost" size="icon" aria-label="关闭" onClick={props.onClose}>
           <X className="size-4" />
@@ -379,7 +411,7 @@ export function AIChatPanel(props: {
         <div className="grid flex-1 place-content-center gap-2 p-6 text-center">
           <Bot className="mx-auto size-8 text-muted-foreground" />
           <p className="text-[13px]">尚未配置 AI 模型</p>
-          <p className="text-[12px] text-muted-foreground">支持 OpenAI 兼容 API，请在设置中填写地址、密钥并选择模型</p>
+          <p className="text-[12px] text-muted-foreground">可在设置中一键下载免费内置本地模型，或填写外部 / Ollama 接口</p>
           <Button className="mx-auto mt-1" onClick={props.onGoSettings}>
             去设置
           </Button>

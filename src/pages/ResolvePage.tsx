@@ -133,6 +133,13 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
   const [info, setInfo] = useState<ResolveTimelineInfo | null>(null);
   const [loadingInfo, setLoadingInfo] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const [localLlmReady, setLocalLlmReady] = useState(false);
+
+  useEffect(() => {
+    void native.localLlmStatus().then((st) => setLocalLlmReady(st.ready)).catch(() => setLocalLlmReady(false));
+  }, [props.settings]);
+
+  const aiReady = aiChatReady(props.settings.ai, localLlmReady);
 
   const outdated = conn === "online" && ping?.scriptVersion !== ping?.scriptCurrent;
 
@@ -241,8 +248,8 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
   }
 
   function analyzeMusic(clip: ResolveClipInfo) {
-    if (!aiChatReady(props.settings.ai)) {
-      props.onNotice("音乐分析需要大模型：请先到 设置 → AI 填写接口地址、密钥和模型名");
+    if (!aiReady) {
+      props.onNotice("音乐分析需要大模型：请到 设置 → AI 助手 一键安装内置本地模型，或填写外部/本机接口");
       return;
     }
     if (!sepSel.pkg || !sepInstalled.has(sepSel.pkg.id)) {
@@ -411,10 +418,10 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
                 <span>{missingModels.join(" / ")}模型尚未选择或未安装，点击对应操作按钮时会提示下载。</span>
               </p>
             )}
-            {!aiChatReady(props.settings.ai) && (
+            {!aiReady && (
               <p className="flex items-start gap-1.5 rounded-[8px] border border-warning/25 bg-warning/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-warning @[560px]:col-span-2">
                 <PlugZap className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-                <span>「音乐分析」需要大模型：请到 设置 → AI 填写接口地址、密钥和模型名。</span>
+                <span>「音乐分析」需要大模型：可在 设置 → AI 助手 一键下载免费内置本地模型，或填写外部 API。</span>
               </p>
             )}
           </div>

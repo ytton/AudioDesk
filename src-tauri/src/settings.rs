@@ -64,6 +64,22 @@ fn default_true() -> bool {
     true
 }
 
+fn default_ai_provider_mode() -> String {
+    "auto".into()
+}
+
+fn default_local_llm_model() -> String {
+    "qwen2_5_3b_q4_k_m".into()
+}
+
+fn default_local_backend() -> String {
+    "auto".into()
+}
+
+fn default_idle_unload_sec() -> u64 {
+    45
+}
+
 fn default_mcp_port() -> u16 {
     8788
 }
@@ -86,6 +102,21 @@ pub struct AiSettings {
     /// 允许内置 AI 助手调用软件功能（工具）
     #[serde(default = "default_true")]
     pub tools_enabled: bool,
+    /// 模型来源策略：auto（外部优先，未配置自动用内置本地模型）/ local / external
+    #[serde(default = "default_ai_provider_mode")]
+    pub provider_mode: String,
+    /// 内置本地文本/翻译模型预设 ID
+    #[serde(default = "default_local_llm_model")]
+    pub local_model_id: String,
+    /// 可选自定义本地 .gguf 文件路径
+    #[serde(default)]
+    pub local_custom_gguf: String,
+    /// 内置本地文本推理后端：auto / cuda / vulkan / cpu
+    #[serde(default = "default_local_backend")]
+    pub local_backend: String,
+    /// 内置本地文本模型闲置自动释放秒数（0 表示不自动停止）
+    #[serde(default = "default_idle_unload_sec")]
+    pub local_idle_unload_sec: u64,
 }
 
 impl Default for AiSettings {
@@ -101,6 +132,11 @@ impl Default for AiSettings {
             reasoning_level: "none".into(),
             reasoning_param: "effort".into(),
             tools_enabled: true,
+            provider_mode: default_ai_provider_mode(),
+            local_model_id: default_local_llm_model(),
+            local_custom_gguf: String::new(),
+            local_backend: default_local_backend(),
+            local_idle_unload_sec: default_idle_unload_sec(),
         }
     }
 }

@@ -28,6 +28,7 @@ const SERVER_INSTRUCTIONS: &str = r#"AudioDesk 是本机音频创作服务。提
 - 若 audio.cpp 引擎尚未安装或服务未启动，可依次调用 get_engine_status(checkUpdate=true) → update_engine（配合 get_task 轮询完成）→ manage_engine(action="start_service") 全自动部署与控制；
 - 若所需模型尚未下载，可直接调用 download_model（传 packageId 或 family）在后台自动下载并用 get_task 轮询进度，无需用户手动点界面；
 - 若需要读取或更改设置页默认模型，可调用 get_default_models / set_default_model。
+- 若用户没有外部大模型 API Key 但希望免费离线执行歌词/台词翻译与 AI 对话，可调用 get_local_llm_status / setup_local_llm(action="install") 自动部署内置轻量本地模型（Qwen2.5 / HY-MT1.5，闲置自动释放显存）。
 音色库以「角色声音卡」管理，同一角色可同时拥有多国语种（如 zh/ja/en/ko）与多段语气（如 平静/温柔/生气）。
 可用 list_voices 查看角色卡及各语种/语气段；用 add_voice 添加单段音频或 .adv 音色包；用 save_voice_card 新建或给已有角色追加多语种/多语气录音；用 update_voice（含原地编辑 updateTake、切代表段 promoteTake、删段 removeTake）/ delete_voice / export_voice_card（导出 .adv 音色包）维护与分享音色库。
 需要凭空设计新声音时，调用 submit_voice_design（传 voiceDescription 与 text，可选 saveAsVoice 生成完自动入库）；需要用内置音色配音时调用 submit_tts。
