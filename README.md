@@ -165,3 +165,11 @@ npm run release -- --notes 发布说明.md --skip-build --publish
 语音、音频和音乐处理时，所选模型未安装会弹出“下载 / 取消”确认框。点击下载会进入模型管理，展开并定位到选中的量化包，直接开始下载；已有下载任务会复用。模型行显示下载进度并支持取消，离开页面后任务继续运行。
 
 Kokoro 等英文 G2P 需要 `espeak-ng.dll` 与 `espeak-ng-data`。启动服务时会把引擎目录加入 PATH，并在存在时设置 `ESPEAK_DATA_PATH`。中文 Kokoro 使用包内 `g2p/zh.json`，不依赖 eSpeak。
+
+## 许可
+
+AudioDesk 的代码使用 [MIT 协议](LICENSE)，可以自由使用、修改和分发，保留版权声明即可。
+
+- 推理引擎 [audio.cpp](https://github.com/0xShug0/audio.cpp) 使用 Apache 2.0 协议，由软件单独下载，不包含在本仓库中。
+- 各模型沿用原作者的协议，部分不允许商用或另有条件，使用前请查看 [audio.cpp 整理的模型协议列表](https://github.com/0xShug0/audio.cpp/blob/main/docs/model_licenses.md)。
+- 模型图标和名称归各自权利人所有，仅用于标识。

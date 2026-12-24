@@ -3,6 +3,7 @@ name = "audiodesk"
 version = "0.2.2"
 description = "Windows desktop client for audio.cpp"
 authors = ["AudioDesk"]
+license = "MIT"
 edition = "2021"
 default-run = "audiodesk"
 
