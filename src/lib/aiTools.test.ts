@@ -344,6 +344,7 @@ import { modelsForOperation } from "./modelDefaults";
 
 const ttsHit = modelsForOperation("tts")[0];
 const ttsPkg = ttsHit.packages[0];
+const clonePkg = modelsForOperation("clone").find((family) => family.family === "index_tts2")!.packages[0];
 const yue2Hit = modelsForOperation("music").find((family) => family.family === "yue2")!;
 const yue2Pkg = yue2Hit.packages.find((pkg) => pkg.id === "yue2_main_q8_0")!;
 
@@ -426,6 +427,51 @@ describe("executeAiTool", () => {
     const r = await executeAiTool("submit_tts", { text: "hi", voice: "不存在" });
     expect(r.ok).toBe(false);
     expect(r.error).toContain("不支持音色");
+  });
+
+  it("submit_tts 传 voiceId 时用音色库里的声音克隆", async () => {
+    state.installed.add(clonePkg.id);
+    state.voices = [{ id: "narrator", displayName: "旁白", wavPath: "C:\\voices\\narrator.wav", promptText: "你好", tags: [], durationSec: 5, updatedAt: "", owned: true }];
+    const r = await executeAiTool("submit_tts", { text: "换个人来念", voiceId: "narrator", voiceTone: "温柔", language: "zh" });
+    expect(r.ok).toBe(true);
+    expect(state.enqueued[0].kind).toBe("tts");
+    expect(state.enqueued[0].snapshot).toMatchObject({ mode: "tts", referenceSource: "library", sharedVoice: "narrator", sharedTake: "温柔", language: "zh", voice: "" });
+    const bad = await executeAiTool("submit_tts", { text: "hi", voiceId: "没有这个" });
+    expect(bad.ok).toBe(false);
+    expect(bad.error).toContain("不存在");
+  });
+
+  it("submit_tts 传 referenceAudio 时直接照录音克隆，并拒绝同时指定多种声音", async () => {
+    state.installed.add(clonePkg.id);
+    state.files.set("C:\\ref.wav", 1000);
+    const r = await executeAiTool("submit_tts", { text: "换个人来念", referenceAudio: "C:\\ref.wav", referenceText: "参考台词" });
+    expect(r.ok).toBe(true);
+    expect(state.enqueued[0].snapshot).toMatchObject({ referenceSource: "temporary", referenceAudio: "C:\\ref.wav", referenceText: "参考台词", sharedVoice: "" });
+    const missing = await executeAiTool("submit_tts", { text: "hi", referenceAudio: "C:\\none.wav", referenceText: "x" });
+    expect(missing.ok).toBe(false);
+    const both = await executeAiTool("submit_tts", { text: "hi", referenceAudio: "C:\\ref.wav", voiceId: "narrator" });
+    expect(both.ok).toBe(false);
+    expect(both.error).toContain("三选一");
+  });
+
+  it("submit_audio_align 用强制对齐模型时必须给出文本", async () => {
+    const aligner = modelsForOperation("align").find((family) => family.family === "qwen3_forced_aligner")!;
+    state.installed.add(aligner.packages[0].id);
+    state.files.set("C:\\talk.wav", 1000);
+    const missing = await executeAiTool("submit_audio_align", { filePath: "C:\\talk.wav", model: aligner.packages[0].id });
+    expect(missing.ok).toBe(false);
+    expect(missing.error).toContain("knownText");
+    const r = await executeAiTool("submit_audio_align", { filePath: "C:\\talk.wav", knownText: "你好", model: aligner.packages[0].id });
+    expect(r.ok).toBe(true);
+    expect(state.enqueued[0]).toMatchObject({ kind: "align", snapshot: { tool: "align", knownText: "你好" } });
+  });
+
+  it("README 写的 MCP 工具数量与实际一致", async () => {
+    const { readFileSync } = await import("node:fs");
+    const names = aiToolDescriptors().map((tool) => tool.name);
+    const readme = readFileSync("README.md", "utf8");
+    expect(readme).toContain(`全部 ${names.length} 个 MCP 工具`);
+    for (const name of names) expect(readme).toContain(`\`${name}\``);
   });
 
   it("已移除无法在功能区生成历史中展示的 submit_clone 工具", async () => {

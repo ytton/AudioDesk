@@ -31,8 +31,10 @@ const SERVER_INSTRUCTIONS: &str = r#"AudioDesk 是本机音频创作服务。提
 - 若用户没有外部大模型 API Key 但希望免费离线执行歌词/台词翻译与 AI 对话，可调用 get_local_llm_status / setup_local_llm(action="install") 自动部署内置轻量本地模型（Qwen2.5 / HY-MT1.5，闲置自动释放显存）。
 音色库以「角色声音卡」管理，同一角色可同时拥有多国语种（如 zh/ja/en/ko）与多段语气（如 平静/温柔/生气）。
 可用 list_voices 查看角色卡及各语种/语气段；用 add_voice 添加单段音频或 .adv 音色包；用 save_voice_card 新建或给已有角色追加多语种/多语气录音；用 update_voice（含原地编辑 updateTake、切代表段 promoteTake、删段 removeTake）/ delete_voice / export_voice_card（导出 .adv 音色包）维护与分享音色库。
-需要凭空设计新声音时，调用 submit_voice_design（传 voiceDescription 与 text，可选 saveAsVoice 生成完自动入库）；需要用内置音色配音时调用 submit_tts。
+需要凭空设计新声音时，调用 submit_voice_design（传 voiceDescription 与 text，可选 saveAsVoice 生成完自动入库）；需要配音时调用 submit_tts：默认用内置音色，传 voiceId（来自 list_voices）即用音色库里的声音克隆朗读，传 referenceAudio 则直接照着一段本地录音克隆。
 单条台词中需要中途切换多种语气/停顿时，可使用双花括号指令 {{语气}}、{{默认}}、{{停顿 0.4s}}（例如 "{{慵懒}} 嗨，大家好，{{惊讶}} 啊！管理员！{{害羞}} 你好呀"），不会与模型原生标签如 [laugh]/(sigh)/<|laughter|> 冲突。
+克隆前应确认用户有权使用该声音，不要冒充他人。把一段现成人声换成另一个音色用 submit_voice_conversion；文本对齐、说话人与语音活动分析用 submit_audio_align。
+想让写歌模型学会某种曲风或嗓音时用 manage_lora_training（status → scan → label → start → adopt），训练独占显卡，开始前先征得用户同意。
 创作音乐时，若使用 YuE2，应先调用 get_music_generation_guide，再调用 submit_music，并显式传 model=yue2。
 YuE2 的风格描述应包含语言、主流派、情绪、主唱、主要乐器、BPM/速度和制作风格；歌词使用 [Intro]/[Verse]/[Pre-Chorus]/[Chorus]/[Bridge]/[Outro] 等段落标签。
 YuE2 进阶工作流：纯音乐传 instrumental=true 时默认自动执行两阶段「先规划 ABC → Vocal 音符移至 Ins → 再渲染」抑制假人声；需精修和声/曲式时可先传 stopAfter="abc" 出谱，用 edit_music_score 校验/去和弦/移轨/比对不变量后再传 abc 重渲染；音频翻唱/器乐翻奏可用 transcribe_music_score（SheetSage2）或 submit_music(sourceAudio=..., keepHarmony=false)；如需挂载自定义风格/音色 LoRA，先调 list_loras 查询本地 .safetensors，再传给 submit_music 的 arLora/narLora 与强度。

@@ -255,7 +255,7 @@ export function AIChatPanel(props: {
       setActiveId("");
       return;
     }
-    const tools = effectiveAi.toolsEnabled ? openAiTools() : null;
+    const tools = effectiveAi.toolsEnabled ? openAiTools(effectiveAi.maxContextTokens) : null;
     const budget = contextBudget(effectiveAi.maxContextTokens, effectiveAi.maxOutputTokens, tools ? estimateTokens(JSON.stringify(tools)) : 0);
     let round = 0;
     while (round < MAX_TOOL_ROUNDS) {

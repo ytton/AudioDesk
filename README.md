@@ -54,6 +54,14 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
 | `空格` | 播放或暂停（未在输入时） |
 | `Ctrl+/` | 查看全部快捷键 |
 
+## Agent 能做什么
+
+Agent 通过 MCP 可以配音、克隆、换音色、设计声音、写歌翻唱、做音效、分离降噪、转录对齐，也能管理音色库和训练 LoRA。任务和结果都会出现在软件里，和手动操作的记录放在一起。
+
+- 克隆：`submit_tts` 传 `voiceId` 用音色库里的声音，或传 `referenceAudio` 照着一段录音念。请只克隆你有权使用的声音。
+- 换音色：台词不变，换个 `voiceId` 再念一遍；要保留原录音的语气和节奏，用 `submit_voice_conversion`。
+- 训练：`manage_lora_training` 从扫描歌曲、写标注一直做到收入 LoRA 库。
+
 ## LoRA 训练
 
 在「LoRA 训练」页按 ① 打标 → ② 训练 → ③ 入库 的顺序操作，训练 YuE2 的 AR + NAR 双轨 LoRA。
@@ -111,11 +119,11 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
   - `Invoke-RestMethod "https://api.github.com/repos/ytton/AudioDesk/releases/latest"` 获取最新 `*x64-setup.exe` 资产并 `Start-Process ... -ArgumentList "/S" -Wait` 安装到 `%LOCALAPPDATA%\AudioDesk\audiodesk.exe`。
 - **MCP 通用 JSON 配置**（配置读取自 `%LOCALAPPDATA%\AudioDesk\config.json` 的 `mcp` 字段）：
   - `type`: `"http"`，`url`: `"http://127.0.0.1:8788/mcp"`（局域网访问需在 `headers.Authorization` 填 `Bearer <mcp.accessToken>`）。
-- **全部 28 个 MCP 工具**：
+- **全部 32 个 MCP 工具**：
   - 引擎与配置：`app_status`、`get_engine_status`、`update_engine`、`manage_engine`、`list_models`、`download_model`、`get_default_models`、`set_default_model`、`get_local_llm_status`、`setup_local_llm`
   - 语音与音色：`list_voices`、`add_voice`、`save_voice_card`、`update_voice`、`export_voice_card`、`delete_voice`、`submit_tts`、`submit_voice_design`
-  - 音效与音乐：`submit_sfx`、`get_music_generation_guide`、`list_loras`、`submit_music`、`transcribe_music_score`、`edit_music_score`
-  - 音频处理与队列：`submit_transcription`、`submit_audio_enhance`、`submit_audio_separation`、`submit_voice_conversion`、`get_task`、`list_tasks`
+  - 音效与音乐：`submit_sfx`、`get_music_generation_guide`、`list_loras`、`submit_music`、`transcribe_music_score`、`edit_music_score`、`manage_lora_training`
+  - 音频处理与队列：`submit_transcription`、`submit_audio_enhance`、`submit_audio_separation`、`submit_voice_conversion`、`submit_audio_align`、`get_task`、`list_tasks`
 
 </details>
 
@@ -140,7 +148,7 @@ npm run tauri build
 
 可执行文件：`src-tauri/target/release/audiodesk.exe`
 
-安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.5_x64-setup.exe`
+安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.6_x64-setup.exe`
 
 发布新版本：改好各处版本号、提交并推送 `vX.Y.Z` 标签后运行
 

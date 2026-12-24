@@ -31,10 +31,10 @@ describe("chatContext", () => {
   });
 
   it("leaves room for the tool definitions and a reply in the local model's context", () => {
-    const tools = estimateTokens(JSON.stringify(openAiTools()));
-    // 4096 装不下工具说明，这就是本地助手曾经一发消息就报错的原因
-    expect(tools).toBeGreaterThan(4096);
     for (const context of [16384, 32768]) {
+      const tools = estimateTokens(JSON.stringify(openAiTools(context)));
+      // 4096 装不下工具说明，这就是本地助手曾经一发消息就报错的原因
+      expect(tools).toBeGreaterThan(4096);
       const { messages, output } = contextBudget(context, 4096, tools);
       expect(messages).toBeGreaterThan(2000);
       expect(messages + output + tools).toBeLessThan(context);

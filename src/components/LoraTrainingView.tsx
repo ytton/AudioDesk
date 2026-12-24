@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { unloadAll } from "@/lib/engineApi";
+import { DEFAULT_LORA_RECIPE, YUE2_LORA_TRAINER_PACK_ID } from "@/lib/loraTraining";
 import { isTrackLabelComplete } from "@/lib/loraLabeling";
 import { AppError, native, onEvent } from "@/lib/native";
 import { queue } from "@/lib/queue";
@@ -34,22 +35,6 @@ import type {
   Settings,
   TrainingStepPoint,
 } from "@/lib/types";
-
-export const YUE2_LORA_TRAINER_PACK_ID = "yue2_lora_trainer_pack";
-
-const DEFAULT_RECIPE: LoraTrainRecipe = {
-  preset: "balanced",
-  adapter: "lokr",
-  steps: 200,
-  saveEvery: 20,
-  gradAccum: 4,
-  rank: 64,
-  alpha: 256,
-  lokrDim: 128,
-  lokrFactor: 4,
-  learningRate: 0.0001,
-  seed: 42,
-};
 
 const PIPELINE_STAGES: { id: string; label: string }[] = [
   { id: "latents", label: "VAE 编码" },
@@ -153,7 +138,7 @@ export function LoraTrainingView(props: {
   const [hw, setHw] = useState<HardwareInfo | null>(null);
   const [snap, setSnap] = useState<LoraTrainSnapshot | null>(null);
 
-  const [recipe, setRecipe] = useState<LoraTrainRecipe>(DEFAULT_RECIPE);
+  const [recipe, setRecipe] = useState<LoraTrainRecipe>(DEFAULT_LORA_RECIPE);
   const [unloadBeforeTrain, setUnloadBeforeTrain] = useState(true);
   const [busyAction, setBusyAction] = useState(false);
   const [cudaPercent, setCudaPercent] = useState<number | null>(null);

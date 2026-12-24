@@ -13,6 +13,8 @@ import { MODEL_OPERATIONS, modelsForOperation, operationPackage } from "./modelD
 import { enqueueLocalLlmSetup } from "./localLlmInstall";
 import { enqueueModelDownload } from "./modelDownloads";
 import { ensureCompanionsForModel } from "./musicCompanions";
+import { manageLoraTraining } from "./loraTraining";
+import { acceptsSpeechReference, audioTask } from "./modelOptions";
 import { SHEETSAGE2_PACKAGE_ID } from "./musicCover";
 import { AppError, native } from "./native";
 import { notifyIfHidden, queue } from "./queue";
@@ -453,12 +455,17 @@ export function aiToolDescriptors(): AiToolDef[] {
     },
     {
       name: "submit_tts",
-      description: "文字转语音：用内置音色把一段文字提交为配音任务，异步执行，返回任务 id，用 get_task 查询进度与结果路径。支持双花括号句内多语气混排（如 {{慵懒}} 嗨，大家好 {{惊讶}} 啊！{{停顿 0.4s}} {{默认}} 晚安），不与 [laugh]/(sigh) 等模型原生标签冲突。",
+      description: "文字转语音与声音克隆：默认用内置音色；传 voiceId 用音色库里的角色声音克隆朗读，或传 referenceAudio 直接照着一段录音克隆。异步执行，返回任务 id，用 get_task 查询进度与结果路径。支持双花括号句内多语气混排（如 {{慵懒}} 嗨，大家好 {{惊讶}} 啊！{{停顿 0.4s}} {{默认}} 晚安），不与 [laugh]/(sigh) 等模型原生标签冲突。",
       inputSchema: {
         type: "object",
         properties: {
           text: { type: "string", description: "要合成的文本；可用 {{语气}} / {{默认}} / {{停顿 0.4s}} 在单条台词内切换情绪与停顿" },
           voice: { type: "string", description: "可选，内置音色名；缺省用模型默认音色" },
+          voiceId: { type: "string", description: "可选，克隆音色库里的声音（id 来自 list_voices），与 referenceAudio 二选一" },
+          voiceLanguage: { type: "string", description: "可选，配合 voiceId 指定参考录音的语种；缺省按合成语言自动匹配" },
+          voiceTone: { type: "string", description: "可选，配合 voiceId 指定参考录音的语气名，如 平静、温柔" },
+          referenceAudio: { type: "string", description: "可选，直接克隆这段本地 WAV 录音（绝对路径，3-15 秒清晰人声为宜），不会存入音色库" },
+          referenceText: { type: "string", description: "可选，referenceAudio 里实际说出的文字；部分模型必填" },
           model: { type: "string", description: "可选，指定 TTS 模型家族或模型包 id（先用 list_models 查询）" },
           language: { type: "string", description: "可选，合成语言（如 zh / ja / en-us / ko）" },
           speed: { type: "number", description: "可选，语速倍率（如 1.0）" },
@@ -668,6 +675,44 @@ export function aiToolDescriptors(): AiToolDef[] {
       },
     },
     {
+      name: "submit_audio_align",
+      description: "对齐与分析：把已知文本逐字对齐到音频时间轴，或按所选模型识别说话人、语音活动段。结果 JSON 用 get_task 的 textResult 与结果目录获取。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          filePath: { type: "string", description: "本地音频文件的绝对路径" },
+          knownText: { type: "string", description: "强制对齐模型需要的文本，与音频内容逐字对应；说话人/语音活动分析可不传" },
+          model: { type: "string", description: "可选，指定模型家族或包 id（先用 list_models(operation=\"align\") 查询）" },
+        },
+        required: ["filePath"],
+      },
+    },
+    {
+      name: "manage_lora_training",
+      description: "训练 YuE2 LoRA（让写歌模型学会某种曲风或嗓音）：status 查看环境、进度与历史；scan 扫描歌曲文件夹；label 给一首歌写风格与歌词；install_runtime 安装显卡运行库；start 开始训练；cancel 停止；adopt 把检查点收入 LoRA 库。训练独占显卡，开始前应征得用户同意，并确认用户有权使用这些歌曲。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          action: { type: "string", description: "操作", enum: ["status", "scan", "label", "install_runtime", "start", "cancel", "adopt"] },
+          datasetDir: { type: "string", description: "scan / label / start 必填：歌曲文件夹的绝对路径" },
+          filePath: { type: "string", description: "label 必填：scan 返回的歌曲路径" },
+          style: { type: "string", description: "label：英文风格描述，如 Mandarin, indie pop, warm female vocal, acoustic guitar" },
+          lyrics: { type: "string", description: "label：带 [Verse]/[Chorus] 段落标签的歌词" },
+          instrumental: { type: "boolean", description: "label：是否纯音乐" },
+          genre: { type: "string", description: "label：可选，流派" },
+          bpm: { type: "string", description: "label：可选，速度" },
+          key: { type: "string", description: "label：可选，调性" },
+          signature: { type: "string", description: "label：可选，拍号" },
+          name: { type: "string", description: "start / adopt：可选，训练名称或入库名称" },
+          trigger: { type: "string", description: "start：可选，触发词" },
+          preset: { type: "string", description: "start：可选，默认 balanced", enum: ["fast", "balanced", "thorough"] },
+          runDir: { type: "string", description: "adopt：可选，训练记录目录；缺省用最近一次训练" },
+          step: { type: "number", description: "adopt：可选，检查点步数；缺省用步数最大的" },
+        },
+        required: ["action"],
+      },
+    },
+    {
       name: "get_task",
       description: "查询任务状态：进行中 / 完成 / 失败，以及结果文件路径（转录文本、warnings 与自动入库的 savedVoiceId 也会返回）。",
       inputSchema: {
@@ -685,8 +730,12 @@ export function aiToolDescriptors(): AiToolDef[] {
 }
 
 /** OpenAI Chat Completions 的 tools 格式 */
-export function openAiTools(): unknown[] {
-  return aiToolDescriptors().map((t) => ({
+/** 说明很长、软件里又有专门页面的工具；上下文小的本地模型不带，给对话和回答留出空间。 */
+const LONG_WORKFLOW_TOOLS = new Set(["manage_lora_training"]);
+
+export function openAiTools(maxContext = 0): unknown[] {
+  const small = maxContext > 0 && maxContext <= 16384;
+  return aiToolDescriptors().filter((t) => !small || !LONG_WORKFLOW_TOOLS.has(t.name)).map((t) => ({
     type: "function",
     function: { name: t.name, description: t.description, parameters: t.inputSchema },
   }));
@@ -722,6 +771,8 @@ export function toolLabel(name: string): string {
     submit_audio_enhance: "音频增强",
     submit_audio_separation: "音轨分离",
     submit_voice_conversion: "声音转换",
+    submit_audio_align: "对齐与分析",
+    manage_lora_training: "LoRA 训练",
     get_task: "查询任务",
     list_tasks: "任务列表",
   };
@@ -1568,9 +1619,18 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         const text = str(args.text);
         if (!text) return { ok: false, error: "缺少 text 参数" };
         const settings = await native.getSettings();
-        const hit = await resolveOperationModel(settings, "tts", str(args.model));
-        if (!hit.ok) return hit;
         const voice = str(args.voice);
+        const voiceId = str(args.voiceId);
+        const referenceFile = str(args.referenceAudio);
+        const cloning = Boolean(voiceId || referenceFile);
+        if ([voice, voiceId, referenceFile].filter(Boolean).length > 1) {
+          return { ok: false, error: "voice、voiceId、referenceAudio 只能传一个：内置音色、音色库声音、临时参考录音三选一。" };
+        }
+        const hit = await resolveOperationModel(settings, cloning ? "clone" : "tts", str(args.model));
+        if (!hit.ok) return hit;
+        if (cloning && !acceptsSpeechReference(hit.family, hit.pkg)) {
+          return { ok: false, error: `模型 ${hit.family.display_name} 不支持参考录音，请用 list_models(operation="clone") 换一个能克隆的模型。` };
+        }
         if (voice && !hit.family.builtin_voices.includes(voice)) {
           return {
             ok: false,
@@ -1579,22 +1639,34 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         }
         const voices = await listVoices();
         const extras = commonSpeechExtras(args);
+        let reference: Record<string, unknown> = { voice: voice || hit.family.default_voice, sharedVoice: "", referenceSource: "builtin" };
+        if (voiceId) {
+          const entry = voices.find((v) => v.id === voiceId);
+          if (!entry) return { ok: false, error: `音色 ${voiceId} 不存在，请先用 list_voices 查询。` };
+          reference = { voice: "", sharedVoice: voiceId, sharedLanguage: str(args.voiceLanguage), sharedTake: str(args.voiceTone), referenceSource: "library" };
+        } else if (referenceFile) {
+          const missing = await ensureFile(referenceFile, "参考录音");
+          if (missing) return missing;
+          const referenceText = str(args.referenceText);
+          if (!referenceText && hit.family.options.request.some((option) => option.name === "reference_text" && option.required)) {
+            return { ok: false, error: `模型 ${hit.family.display_name} 需要 referenceText：请逐字填写参考录音里说的话（可先用 submit_transcription 转录）。` };
+          }
+          reference = { voice: "", sharedVoice: "", referenceAudio: referenceFile, referenceText, referenceSource: "temporary" };
+        }
         return {
           ok: true,
           value: {
             ...enqueueTask(
               "tts",
-              `AI 助手 · 配音`,
+              cloning ? `AI 助手 · 克隆配音` : `AI 助手 · 配音`,
               {
                 family: hit.family.family,
                 packageId: hit.pkg.id,
                 precision: hit.pkg.precision,
                 text,
-                voice: voice || hit.family.default_voice,
-                sharedVoice: "",
+                ...reference,
                 ...extras,
                 mode: "tts",
-                referenceSource: "builtin",
               },
               speechRunner(settings, voices),
             ),
@@ -1969,6 +2041,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         const inventory = await native.listLoras();
         return { ok: true, value: inventory };
       }
+      case "manage_lora_training":
+        return manageLoraTraining(args);
       case "transcribe_music_score": {
         const file = str(args.filePath);
         if (!file) return { ok: false, error: "缺少 filePath 参数" };
@@ -2102,7 +2176,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
       case "submit_transcription":
       case "submit_audio_enhance":
       case "submit_audio_separation":
-      case "submit_voice_conversion": {
+      case "submit_voice_conversion":
+      case "submit_audio_align": {
         const file = str(args.filePath);
         if (!file) return { ok: false, error: "缺少 filePath 参数" };
         const missing = await ensureFile(file, "输入音频");
@@ -2112,6 +2187,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
           submit_audio_enhance: "enhance",
           submit_audio_separation: "separate",
           submit_voice_conversion: "vc",
+          submit_audio_align: "align",
         } as const;
         const tool = toolMap[name as keyof typeof toolMap];
         if (!tool) return { ok: false, error: `未知工具：${name}` };
@@ -2122,13 +2198,17 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         // 增强在无模型时可退回内置峰值归一化
         if (!hit.ok && tool !== "enhance") return hit;
         const builtin = tool === "enhance" && !hit.ok;
+        const knownText = str(args.knownText);
+        if (tool === "align" && hit.ok && !knownText && ["align", "forced_alignment"].includes(audioTask(hit.family, "align"))) {
+          return { ok: false, error: `${hit.family.display_name} 是文本对齐模型，需要 knownText（与音频逐字对应的文本，可先用 submit_transcription 转录）。` };
+        }
         let targetVoiceId = "";
         if (tool === "vc") {
           targetVoiceId = str(args.targetVoiceId);
           const voice = voices.find((v) => v.id === targetVoiceId);
           if (!voice) return { ok: false, error: `目标音色 ${targetVoiceId || "（空）"} 不存在，请用 list_voices 查询。` };
         }
-        const label = { asr: "转录", enhance: "增强", separate: "分离", vc: "声音转换" }[tool]!;
+        const label = { asr: "转录", enhance: "增强", separate: "分离", vc: "声音转换", align: "对齐分析" }[tool]!;
         const fileName = file.split(/[\\/]/).pop() || file;
         return {
           ok: true,
@@ -2143,6 +2223,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
               file,
               language: str(args.language) || undefined,
               targetVoice: targetVoiceId || undefined,
+              knownText: tool === "align" ? knownText : undefined,
               builtin: builtin || undefined,
             },
             (task, signal) =>
