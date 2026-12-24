@@ -1,6 +1,6 @@
 [package]
 name = "audiodesk"
-version = "0.2.1"
+version = "0.2.2"
 description = "Windows desktop client for audio.cpp"
 authors = ["AudioDesk"]
 edition = "2021"
@@ -45,6 +45,7 @@ windows-sys = { version = "0.61", features = [
   "Win32_Security",
   "Win32_UI_Shell",
 ] }
+tauri-plugin-updater = "2"
 
 [dev-dependencies]
 tempfile = "3"

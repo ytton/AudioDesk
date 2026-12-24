@@ -1,4 +1,5 @@
-import { ArrowLeft, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { ArrowLeft, CircleArrowUp, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useAppUpdate } from "@/lib/appUpdate";
 import { NAV_GROUPS, SETTINGS_ITEM, shortcutOf, type NavItem } from "@/lib/nav";
 import { setAppearance, useAppearance } from "@/lib/theme";
 import type { PageId } from "@/lib/types";
@@ -13,8 +14,14 @@ export function Sidebar(props: {
   /** 每个导航项右侧的计数；0 不显示 */
   counts: Partial<Record<PageId, number>>;
   loraRunning: boolean;
+  onOpenUpdate: () => void;
 }) {
   const { compactNav } = useAppearance();
+  const update = useAppUpdate();
+  const updateLabel = !update.info ? ""
+    : update.phase === "downloading" ? `下载中${update.percent === null ? "…" : ` ${update.percent}%`}`
+    : update.phase === "ready" || update.phase === "installing" ? "安装更新"
+    : `有新版 ${update.info.version}`;
 
   function item(entry: NavItem) {
     const active = props.page === entry.id;
@@ -80,6 +87,12 @@ export function Sidebar(props: {
         ))}
       </div>
       <div className="sd-nav-foot">
+        {updateLabel && (
+          <button type="button" className="sd-nav-item is-update" title={updateLabel} aria-label={updateLabel} onClick={props.onOpenUpdate}>
+            <CircleArrowUp aria-hidden="true" />
+            <span className="sd-nav-label">{updateLabel}</span>
+          </button>
+        )}
         {item(SETTINGS_ITEM)}
         <button
           type="button"

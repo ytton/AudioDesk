@@ -184,6 +184,8 @@ pub struct Settings {
     pub close_hint_shown: bool,
     #[serde(default = "default_true")]
     pub prefer_china_mirror: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_update: bool,
     #[serde(default)]
     pub config_warning: Option<String>,
     #[serde(default)]
@@ -215,6 +217,7 @@ impl Settings {
             last_audio_tool: "asr".into(),
             close_hint_shown: false,
             prefer_china_mirror: true,
+            auto_check_update: true,
             config_warning: None,
             model_defaults: BTreeMap::new(),
             window: WindowState::default(),
@@ -278,6 +281,9 @@ pub fn recover_from_value(value: &Value) -> Settings {
     }
     if let Some(b) = value.get("preferChinaMirror").or_else(|| value.get("prefer_china_mirror")).and_then(|x| x.as_bool()) {
         settings.prefer_china_mirror = b;
+    }
+    if let Some(b) = value.get("autoCheckUpdate").or_else(|| value.get("auto_check_update")).and_then(|x| x.as_bool()) {
+        settings.auto_check_update = b;
     }
     if let Some(page) = json_str(value, "lastPage", "last_page") {
         settings.last_page = page;

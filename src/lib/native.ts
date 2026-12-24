@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  AppUpdateInfo,
   CommandError,
   DatasetTrack,
   EngineProbe,
@@ -72,6 +73,10 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export const native = {
   getAppInfo: () => call<{ name: string; version: string; paths: Record<string, string> }>("get_app_info"),
+  checkAppUpdate: () => call<AppUpdateInfo | null>("check_app_update"),
+  downloadAppUpdate: () => call<void>("download_app_update"),
+  installAppUpdate: () => call<void>("install_app_update"),
+  takeAppUpdatedFrom: () => call<string | null>("take_app_updated_from"),
   getSettings: () => call<Settings>("get_settings"),
   saveSettings: (settings: Settings, recover = false) =>
     call<Settings>("save_settings", { settings, recover }),

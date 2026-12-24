@@ -1,4 +1,5 @@
 mod ai;
+mod app_update;
 mod autostart;
 mod engine;
 mod mcp;
@@ -1463,6 +1464,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(app_update::AppUpdateState::default())
         .manage(AppState {
             settings: Mutex::new(settings.clone()),
             service: ServiceState::new(),
@@ -1479,6 +1482,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_app_info,
+            app_update::check_app_update,
+            app_update::download_app_update,
+            app_update::install_app_update,
+            app_update::take_app_updated_from,
             get_settings,
             save_settings,
             hardware_info,
@@ -1588,6 +1595,7 @@ pub fn run() {
             app.state::<AppState>().service.bind_app(app.handle().clone());
             app.state::<AppState>().mcp.bind(app.handle().clone());
             restore_window(app.handle(), &settings);
+            let just_updated = app.state::<app_update::AppUpdateState>().note_restart(&app.package_info().version.to_string());
             {
                 // 按设置启动对外 MCP 服务（默认开启，监听 127.0.0.1）
                 let handle = app.handle().clone();
@@ -1619,7 +1627,8 @@ pub fn run() {
                 }
             }
             let tray_ok = app.state::<AppState>().tray_ok.load(Ordering::Relaxed);
-            let hide = should_hide_on_start(cli_silent, settings.silent_start, first_run, tray_ok);
+            // 更新后的重启是用户点出来的，即使设了静默启动也要显示窗口
+            let hide = should_hide_on_start(cli_silent, settings.silent_start, first_run, tray_ok) && !just_updated;
             if !hide {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();

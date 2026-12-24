@@ -142,7 +142,16 @@ npm run tauri build
 
 可执行文件：`src-tauri/target/release/audiodesk.exe`
 
-安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.1_x64-setup.exe`
+安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.2_x64-setup.exe`
+
+发布新版本：改好各处版本号、提交并推送 `vX.Y.Z` 标签后运行
+
+```
+npm run release -- --notes 发布说明.md
+npm run release -- --notes 发布说明.md --skip-build --publish
+```
+
+第一条打包、签名并生成 `latest.json`，第二条上传到 GitHub Releases。软件内更新读取最新 Release 里的 `latest.json`，所以每次发布都要带上它。签名私钥默认从仓库旁边的 `AudioDesk-keys` 目录读取，可用 `AUDIODESK_UPDATER_KEY` 指定；自行分发修改版时请用 `npx tauri signer generate` 生成自己的密钥，并替换 `tauri.conf.json` 里的公钥和更新地址。
 
 默认数据目录：`%LOCALAPPDATA%\AudioDesk`  
 结果目录：`%USERPROFILE%\Music\AudioDesk`

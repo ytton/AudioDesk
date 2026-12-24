@@ -288,6 +288,13 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
       return [];
     case "diagnostics_enabled":
       return false;
+    // 加 ?update 查看有新版时的样子
+    case "check_app_update":
+      return new URLSearchParams(location.search).has("update")
+        ? { version: "0.3.0", currentVersion: "0.2.1", publishedAt: new Date().toISOString(), downloaded: false, notes: "### 新功能\n- 软件内更新：有新版时在侧栏提示，一键下载并安装。\n\n### 修复\n- 修复若干界面问题。" }
+        : null;
+    case "download_app_update":
+      return new Promise((resolve) => window.setTimeout(resolve, 2500));
     case "get_app_info":
       return { name: "AudioDesk", version: "0.1.0", paths: { engines_root: "C:\\ProgramData\\AudioDesk\\engines", models_root: "E:\\audio.cpp\\models", results_dir: "C:\\Users\\demo\\Music\\AudioDesk", voices_dir: "C:\\Users\\demo\\AppData\\Local\\AudioDesk\\voices", downloads_dir: "C:\\Users\\demo\\AppData\\Local\\AudioDesk\\downloads", config_file: "C:\\Users\\demo\\AppData\\Local\\AudioDesk\\config.json" } };
     case "hardware_info":

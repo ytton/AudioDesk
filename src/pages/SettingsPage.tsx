@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatBytes } from "@/lib/utils";
+import { appUpdate, useAppUpdate } from "@/lib/appUpdate";
 import { native } from "@/lib/native";
 import { unloadAll } from "@/lib/engineApi";
 import { engineVersionKey, pickEngineUpdateDest } from "@/lib/engineUpdate";
@@ -32,6 +33,7 @@ export function SettingsPage(props: {
   onStop: () => void;
   onRestart: () => void;
   onCheckUpdate: () => void;
+  onOpenAppUpdate: () => void;
   onDownloadEngine: (url: string, dest: string) => void;
   onDeleteEngine: (dir: string) => Promise<void>;
   onAttach: () => void;
@@ -51,6 +53,7 @@ export function SettingsPage(props: {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [appVersion, setAppVersion] = useState("");
+  const update = useAppUpdate();
 
   useEffect(() => {
     void native.getAppInfo().then((info) => setAppVersion(info.version || "")).catch(() => undefined);
@@ -84,6 +87,21 @@ export function SettingsPage(props: {
       )}
       {props.section === "general" && (
       <section className="ad-panel ad-setting-block">
+        <Row
+          label={`AudioDesk ${appVersion}`}
+          desc={update.error || (update.phase === "checking" ? "正在检查更新…"
+            : update.info ? `有新版 ${update.info.version}`
+            : update.upToDate ? "已是最新版" : "从 GitHub 发布页获取新版")}
+        >
+          {update.info && update.phase !== "checking" ? (
+            <Button size="sm" onClick={props.onOpenAppUpdate}>查看更新</Button>
+          ) : (
+            <Button variant="outline" size="sm" disabled={update.phase === "checking"} onClick={() => void appUpdate.check()}>检查更新</Button>
+          )}
+        </Row>
+        <Row label="自动检查更新" desc="启动后和使用期间在后台检查，有新版时在侧栏提示，不会自动安装">
+          <Switch checked={s.autoCheckUpdate !== false} onCheckedChange={(v) => patch({ ...s, autoCheckUpdate: v })} />
+        </Row>
         <Row label="开机自启动" desc="登录 Windows 后启动当前用户的 AudioDesk">
           <Switch checked={s.autoStart} onCheckedChange={(v) => patch({ ...s, autoStart: v })} />
         </Row>

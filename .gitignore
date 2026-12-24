@@ -8,6 +8,8 @@ src-tauri/gen/
 Thumbs.db
 .env
 .env.local
+*.key
+*.key.pub
 artifacts/mcp-lan-backup-*/
 workspace/engines/
 workspace/downloads/

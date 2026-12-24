@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Bot, FolderOpen, Keyboard, Moon, PanelLeft, Play, Power, Square, Zap } from "lucide-react";
+import { CircleArrowUp, Bot, FolderOpen, Keyboard, Moon, PanelLeft, Play, Power, Square, Zap } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AIChatPanel } from "@/components/AIChatPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -25,6 +25,8 @@ import { useMcpBridge } from "@/lib/mcpBridge";
 import { enqueueModelDownload } from "@/lib/modelDownloads";
 import { AppError, isCancelled, isFault, native, onEvent } from "@/lib/native";
 import { NAV_ITEMS, navItem, normalizePage, pageForDigit, SETTINGS_ITEM, shortcutOf } from "@/lib/nav";
+import { appUpdate, listenUpdateProgress, startAutoCheck } from "@/lib/appUpdate";
+import { AppUpdateDialog } from "@/components/AppUpdateDialog";
 import { notify } from "@/lib/notify";
 import { player } from "@/lib/player";
 import { queue } from "@/lib/queue";
@@ -129,6 +131,7 @@ export default function App() {
   const { compactNav } = useAppearance();
   const [exitPrompt, setExitPrompt] = useState(false);
   const [exitWhenIdle, setExitWhenIdle] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState(false);
   const [selectedVoiceId, setSelectedVoiceId] = useState("");
@@ -345,6 +348,10 @@ export default function App() {
       show_main_if_hidden();
       setMissingModelId(p.packageId);
     }));
+    keep(listenUpdateProgress());
+    void native.takeAppUpdatedFrom().then(async (from) => {
+      if (from) notify(`已从 ${from} 更新到 ${(await native.getAppInfo()).version}`);
+    }).catch(() => undefined);
     const win = getCurrentWindow();
     const savePos = async () => {
       if (await win.isMinimized()) return;
@@ -537,6 +544,9 @@ export default function App() {
     }
   }, [exitWhenIdle, busy]);
 
+  const autoCheckUpdate = settings ? settings.autoCheckUpdate !== false : false;
+  useEffect(() => (autoCheckUpdate ? startAutoCheck() : undefined), [autoCheckUpdate]);
+
   async function tryExit(force: boolean) {
     if (busyRef.current && !force) {
       show_main_if_hidden();
@@ -702,6 +712,7 @@ export default function App() {
         onStop={() => void native.stopService().then(setStatus).catch(handleOp)}
         onRestart={() => void native.restartService().then(setStatus).catch(handleOp)}
         onCheckUpdate={() => notify("已检查 GitHub 正式版")}
+        onOpenAppUpdate={() => setUpdateOpen(true)}
         onDownloadEngine={(url, dest) => {
           try {
             enqueueEngineInstall({
@@ -791,6 +802,10 @@ export default function App() {
       { id: "ai", group: "操作", label: aiOpen ? "关闭 AI 助手" : "打开 AI 助手", icon: Bot, shortcut: "Ctrl J", run: () => setAiOpen((open) => !open) },
       { id: "results", group: "操作", label: "打开结果目录", icon: FolderOpen, keywords: "文件夹", run: () => void native.openPath(settings!.paths.resultsDir).catch(handleOp) },
       { id: "shortcuts", group: "操作", label: "查看快捷键", icon: Keyboard, shortcut: "Ctrl /", run: () => setShortcutsOpen(true) },
+      { id: "update", group: "操作", label: "检查软件更新", icon: CircleArrowUp, keywords: "升级 新版本 update", run: () => {
+        openSettings("general");
+        void appUpdate.check().then(() => { if (appUpdate.get().info) setUpdateOpen(true); });
+      } },
       { id: "exit", group: "操作", label: "退出 AudioDesk", icon: Power, shortcut: "Ctrl Shift Q", run: () => void tryExit(false) },
       ...SETTINGS_SECTIONS.map((section) => ({
         id: `settings:${section.id}`, group: "设置", label: section.label, hint: section.desc, keywords: `设置 ${section.keywords ?? ""}`, icon: section.icon, run: () => openSettings(section.id),
@@ -846,6 +861,7 @@ export default function App() {
           onLeaveSettings={() => setPage(prevPageRef.current === "settings" ? "home" : prevPageRef.current)}
           counts={counts}
           loraRunning={loraTrainingRunning}
+          onOpenUpdate={() => setUpdateOpen(true)}
         />
         <main className="sd-sheet">
           <header className="sd-page-head">
@@ -918,6 +934,7 @@ export default function App() {
           </div>
         </DialogContent>
       </Dialog>
+      <AppUpdateDialog open={updateOpen} onOpenChange={setUpdateOpen} busy={busy || loraTrainingRunning} />
       <Dialog open={exitPrompt} onOpenChange={(next) => { if (!next) setExitPrompt(false); }}>
         <DialogContent>
           <DialogTitle>仍有任务进行中</DialogTitle>

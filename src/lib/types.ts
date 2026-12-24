@@ -48,6 +48,7 @@ export interface Settings {
   lastAudioTool: AudioTool;
   closeHintShown: boolean;
   preferChinaMirror?: boolean;
+  autoCheckUpdate?: boolean;
   configWarning?: string | null;
   modelDefaults: Partial<Record<ModelOperation, string>>;
   window: WindowState;
@@ -149,6 +150,14 @@ export interface McpTunnelStatus {
   error: string | null;
   downloadedBytes: number;
   totalBytes: number | null;
+}
+
+export interface AppUpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string;
+  publishedAt: string | null;
+  downloaded: boolean;
 }
 
 export interface ServiceStatus {
