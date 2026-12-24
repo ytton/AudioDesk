@@ -187,6 +187,46 @@ pub fn remove_path(path: &str) -> CmdResult<()> {
     result.map_err(|e| CommandError::operational("io", format!("无法删除：{e}"), "remove_path"))
 }
 
+/// 没有任务记录的暂存目录保留多久。
+pub const ORPHAN_PENDING_AGE: std::time::Duration = std::time::Duration::from_secs(3 * 24 * 3600);
+
+/// 清理暂存目录下的任务文件夹，返回释放的字节数。
+/// `keep` 优先；`finished` 直接删；其余的超过 `orphan_age` 没动过才删。
+pub fn clean_pending(root: &Path, finished: &[String], keep: &[String], orphan_age: std::time::Duration) -> u64 {
+    let Ok(entries) = fs::read_dir(root) else { return 0 };
+    let has = |list: &[String], name: &str| list.iter().any(|item| item.eq_ignore_ascii_case(name));
+    let mut freed = 0;
+    for entry in entries.flatten() {
+        // 链接和散落的文件都不是本软件建的任务目录
+        if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if has(keep, &name) {
+            continue;
+        }
+        let stale = || {
+            entry.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age >= orphan_age))
+        };
+        if !has(finished, &name) && !stale() {
+            continue;
+        }
+        let size = dir_size(&entry.path());
+        if fs::remove_dir_all(entry.path()).is_ok() {
+            freed += size;
+        }
+    }
+    freed
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    fs::read_dir(dir).into_iter().flatten().flatten().fold(0, |sum, entry| match entry.metadata() {
+        Ok(meta) if meta.is_dir() => sum + dir_size(&entry.path()),
+        Ok(meta) => sum + meta.len(),
+        Err(_) => sum,
+    })
+}
+
 pub fn open_in_explorer(path: &str) -> CmdResult<()> {
     let p = Path::new(path);
     let target = if p.is_file() {
@@ -624,6 +664,26 @@ mod tests {
         assert!(PathBuf::from(&saved.directory).join("music.wav").exists());
         assert!(pending.join("music.wav").exists());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clean_pending_only_removes_finished_and_stale_dirs() {
+        let root = tempfile::tempdir().unwrap();
+        for name in ["done", "failed", "both", "orphan"] {
+            fs::create_dir_all(root.path().join(name).join("engine")).unwrap();
+            fs::write(root.path().join(name).join("engine").join("a.wav"), b"12345").unwrap();
+        }
+        fs::write(root.path().join("note.txt"), b"x").unwrap();
+        let ids = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let left = || ["done", "failed", "both", "orphan", "note.txt"].into_iter().filter(|n| root.path().join(n).exists()).collect::<Vec<_>>();
+
+        // 还在续做的任务引用了它，即使原任务已完成也要留着
+        let freed = clean_pending(root.path(), &ids(&["done", "both"]), &ids(&["failed", "both"]), ORPHAN_PENDING_AGE);
+        assert_eq!(freed, 5);
+        assert_eq!(left(), ["failed", "both", "orphan", "note.txt"]);
+
+        clean_pending(root.path(), &[], &ids(&["failed"]), std::time::Duration::ZERO);
+        assert_eq!(left(), ["failed", "note.txt"]);
     }
 
     #[test]

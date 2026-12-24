@@ -90,6 +90,7 @@ export async function chatComplete(
   messages: ChatMessage[],
   signal?: { cancelled: () => boolean },
   timeoutMs = 180_000,
+  background = false,
 ): Promise<string> {
   if (!aiChatReady(ai)) {
     throw new AppError({
@@ -123,13 +124,14 @@ export async function chatComplete(
       maxOutput: Math.max(1024, Math.min(ai.maxOutputTokens || 4096, 8192)),
       reasoningLevel: ai.reasoningLevel || "none",
       reasoningParam: ai.reasoningParam || "effort",
+      background,
     });
     const deadline = Date.now() + timeoutMs;
     const guard = new Promise<never>((_, reject) => {
       const tick = () => {
         if (finished) return;
         if (signal?.cancelled()) {
-          void native.aiChatCancel().catch(() => undefined);
+          if (!background) void native.aiChatCancel().catch(() => undefined);
           reject(new AppError({
             category: "cancelled",
             code: "cancelled",
@@ -139,11 +141,11 @@ export async function chatComplete(
           return;
         }
         if (Date.now() > deadline) {
-          void native.aiChatCancel().catch(() => undefined);
+          if (!background) void native.aiChatCancel().catch(() => undefined);
           reject(new AppError({
             category: "operational",
             code: "ai_timeout",
-            message: "大模型分析超时（3 分钟），可以换一个更快的模型再试",
+            message: `大模型分析超时（${Math.round(timeoutMs / 60_000)} 分钟），可以换一个更快的模型再试`,
             operation: "chatComplete",
           }));
           return;

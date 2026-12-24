@@ -33,13 +33,13 @@ interface TranscriptionSegment {
   text: string;
 }
 
-interface LyricBlock {
-  lines: string[];
-  start: number | null;
-  end: number | null;
+export interface SungLine {
+  text: string;
+  /** 与上一句之间的停顿（秒）；同一段识别结果拆出来的句子记 0。 */
+  gap: number;
 }
 
-interface FormattedSection {
+export interface FormattedSection {
   label: string;
   lines: string[];
 }
@@ -113,7 +113,7 @@ function canonicalSectionLabel(value: string): string | null {
   return null;
 }
 
-function formatSections(sections: FormattedSection[]): string {
+export function formatSections(sections: FormattedSection[]): string {
   const merged: FormattedSection[] = [];
   for (const section of sections) {
     const lines = section.lines.map(cleanLyricLine).filter(Boolean);
@@ -186,23 +186,38 @@ function lyricLineTimings(value: unknown): LyricLineTiming[] {
   });
 }
 
-function blocksFromSegments(segments: TranscriptionSegment[], sampleRate: number): LyricBlock[] {
-  const blocks: LyricBlock[] = [];
-  for (const segment of segments) {
-    const lines = splitLyricLines(segment.text);
-    if (!lines.length) continue;
-    const start = segment.start_sample / sampleRate;
-    const end = segment.end_sample / sampleRate;
-    const previous = blocks[blocks.length - 1];
-    const gap = previous?.end === null || previous?.end === undefined ? 0 : start - previous.end;
-    if (!previous || gap >= 1.6 || (gap >= 0.55 && previous.lines.length >= 4)) {
-      blocks.push({ lines, start, end });
-    } else {
-      previous.lines.push(...lines);
-      previous.end = end;
-    }
+function sungLines(segments: TranscriptionSegment[], sampleRate: number): SungLine[] {
+  let previousEnd: number | null = null;
+  return segments.flatMap((segment) => {
+    const texts = splitLyricLines(segment.text);
+    if (!texts.length) return [];
+    const gap = previousEnd === null ? 0 : Math.max(0, (segment.start_sample - previousEnd) / sampleRate);
+    previousEnd = segment.end_sample;
+    return texts.map((text, index) => ({ text, gap: index ? 0 : gap }));
+  });
+}
+
+/** 一首歌平常的句间停顿。慢歌每句之间都会停两三秒，不能拿固定秒数当段落间隔。 */
+function typicalGap(lines: SungLine[]): number {
+  const gaps = lines.slice(1).map((line) => line.gap).sort((a, b) => a - b);
+  return gaps.length ? gaps[Math.floor((gaps.length - 1) / 2)] : 0;
+}
+
+/** 段落起点（行号）：停顿明显长于这首歌平常的句间停顿。 */
+function sectionBreaks(lines: SungLine[]): number[] {
+  const threshold = Math.max(1.6, typicalGap(lines) * 2);
+  const breaks = lines.flatMap((line, index) => (index > 0 && line.gap >= threshold ? [index] : []));
+  if (lines.length < 8) return breaks;
+  // 整首歌里孤零零的一句不单独成段，并到停顿较短的那一边
+  for (let index = 0; index <= breaks.length; index += 1) {
+    const start = index ? breaks[index - 1] : 0;
+    const end = breaks[index] ?? lines.length;
+    if (end - start !== 1 || !breaks.length) continue;
+    const joinNext = index === 0 || (index < breaks.length && lines[end].gap <= lines[start].gap);
+    breaks.splice(joinNext ? index : index - 1, 1);
+    index = -1;
   }
-  return blocks;
+  return breaks;
 }
 
 function normalizedLyrics(lines: string[]): string {
@@ -229,7 +244,8 @@ function diceSimilarity(left: string, right: string): number {
   return (2 * overlap) / (left.length + right.length - 2);
 }
 
-function repeatedLineBlocks(lines: string[]): LyricBlock[] | null {
+/** 找全曲重复出现的几句，当作副歌。 */
+function repeatedPassage(lines: string[]): { length: number; occurrences: number[] } | null {
   if (lines.length < 6) return null;
   let best: { length: number; occurrences: number[]; score: number } | null = null;
   const maxLength = Math.min(6, Math.floor(lines.length / 2));
@@ -250,70 +266,78 @@ function repeatedLineBlocks(lines: string[]): LyricBlock[] | null {
       if (!best || score > best.score) best = { length, occurrences, score };
     }
   }
-  if (!best) return null;
-
-  const blocks: LyricBlock[] = [];
-  let cursor = 0;
-  for (const occurrence of best.occurrences) {
-    if (occurrence > cursor) blocks.push({ lines: lines.slice(cursor, occurrence), start: null, end: null });
-    blocks.push({ lines: lines.slice(occurrence, occurrence + best.length), start: null, end: null });
-    cursor = occurrence + best.length;
-  }
-  if (cursor < lines.length) blocks.push({ lines: lines.slice(cursor), start: null, end: null });
-  return blocks.filter((block) => block.lines.length);
+  return best;
 }
 
-function classifyBlocks(input: LyricBlock[]): FormattedSection[] {
-  let blocks = input.filter((block) => block.lines.length);
-  if (blocks.length === 1) blocks = repeatedLineBlocks(blocks[0].lines) ?? blocks;
-
-  const groups: { sample: string; indexes: number[] }[] = [];
-  blocks.forEach((block, index) => {
-    const normalized = normalizedLyrics(block.lines);
-    const group = groups.find((candidate) => normalized.length >= 8 && diceSimilarity(candidate.sample, normalized) >= 0.82);
-    if (group) group.indexes.push(index);
-    else groups.push({ sample: normalized, indexes: [index] });
+function chorusRanges(lines: SungLine[], breaks: number[]): { start: number; end: number }[] {
+  const passage = repeatedPassage(lines.map((line) => line.text));
+  if (!passage) return [];
+  return passage.occurrences.map((start, index) => {
+    const end = start + passage.length;
+    const limit = passage.occurrences[index + 1] ?? lines.length;
+    const pause = breaks.find((at) => at > end && at <= limit);
+    const tail = (pause ?? limit) - end;
+    // 副歌后面紧跟一两句就停顿，多半是副歌里每次换词的结尾
+    if (pause !== undefined && tail <= 2 && !breaks.includes(end)) return { start, end: pause };
+    // 只有开头两三句重复、后面换词的副歌，按常见的四句一段补齐
+    const missing = 4 - passage.length;
+    if (missing > 0 && tail >= missing + 2 && !breaks.some((at) => at >= end && at < end + missing)) return { start, end: end + missing };
+    return { start, end };
   });
-  const chorusGroup = groups
-    .filter((group) => group.indexes.length >= 2)
-    .sort((a, b) => (b.indexes.length * b.sample.length) - (a.indexes.length * a.sample.length))[0];
-  const chorusIndexes = new Set(chorusGroup?.indexes ?? []);
+}
 
-  const preChorusIndexes = new Set<number>();
-  if (chorusGroup) {
-    for (const group of groups) {
-      if (group === chorusGroup || group.indexes.length < 2) continue;
-      const followedByChorus = group.indexes.filter((index) => chorusIndexes.has(index + 1));
-      if (followedByChorus.length >= 2) followedByChorus.forEach((index) => preChorusIndexes.add(index));
-    }
-  }
-
-  const chorusList = [...chorusIndexes].sort((a, b) => a - b);
-  const bridgeIndexes = new Set<number>();
-  if (chorusList.length >= 3) {
-    const penultimate = chorusList[chorusList.length - 2];
-    const last = chorusList[chorusList.length - 1];
-    for (let index = penultimate + 1; index < last; index += 1) {
-      if (!preChorusIndexes.has(index)) bridgeIndexes.add(index);
-    }
-  }
-
-  let verseNumber = 0;
-  const lastChorus = chorusList[chorusList.length - 1] ?? -1;
+function classifyLines(lines: SungLine[]): FormattedSection[] {
+  const breaks = sectionBreaks(lines);
+  const choruses = chorusRanges(lines, breaks);
   const sections: FormattedSection[] = [{ label: "Intro", lines: [] }];
-  blocks.forEach((block, index) => {
-    let label: string;
-    if (chorusIndexes.has(index)) label = "Chorus";
-    else if (preChorusIndexes.has(index)) label = "Pre-Chorus";
-    else if (bridgeIndexes.has(index)) label = "Bridge";
-    else if (lastChorus >= 0 && index > lastChorus) label = "Outro";
-    else {
-      verseNumber += 1;
-      label = `Verse ${verseNumber}`;
+  const texts = (start: number, end: number) => lines.slice(start, end).map((line) => line.text);
+  let verseNumber = 0;
+
+  const addPlain = (start: number, end: number, afterChorus: number) => {
+    const isOutro = choruses.length > 0 && afterChorus === choruses.length;
+    const isBridge = choruses.length >= 3 && afterChorus === choruses.length - 1;
+    let from = start;
+    for (let at = start + 1; at <= end; at += 1) {
+      // 没有重复段落可参考时，唱满四句后稍长的停顿也算换段
+      const softBreak = !choruses.length && at < end && at - from >= 4 && lines[at].gap >= Math.max(0.55, typicalGap(lines) * 2);
+      if (at < end && !breaks.includes(at) && !softBreak) continue;
+      const label = isOutro ? "Outro" : isBridge ? "Bridge" : `Verse ${(verseNumber += 1)}`;
+      sections.push({ label, lines: texts(from, at) });
+      from = at;
     }
-    sections.push({ label, lines: block.lines });
+  };
+
+  let cursor = 0;
+  choruses.forEach((chorus, index) => {
+    if (chorus.start > cursor) addPlain(cursor, chorus.start, index);
+    // 主歌唱完停一下、再接两句就进副歌，这两句是预副歌
+    const [verse, lead] = sections.slice(-2);
+    if (lead.label.startsWith("Verse") && verse.label.startsWith("Verse") && lead.lines.length === 2 && verse.lines.length >= 3) {
+      lead.label = "Pre-Chorus";
+      verseNumber -= 1;
+    }
+    sections.push({ label: "Chorus", lines: texts(chorus.start, chorus.end) });
+    cursor = chorus.end;
   });
+  if (cursor < lines.length) addPlain(cursor, lines.length, choruses.length);
   return sections;
+}
+
+export interface SongStructure { lines: SungLine[]; sections: FormattedSection[] }
+
+export function sameLyric(left: string, right: string): boolean {
+  return diceSimilarity(normalizedLyrics([left]), normalizedLyrics([right])) >= 0.82;
+}
+
+/** 识别结果按停顿和重复切出的基础分段；识别模型已自带段落标记时返回 null。 */
+export function recognizedStructure(value: unknown): SongStructure | null {
+  const parsed = transcriptionSegments(value);
+  const text = transcriptionText(value) || parsed.segments.map((segment) => segment.text).join("\n");
+  if (!text || normalizeTaggedLyrics(text) || normalizeTaggedLyrics(parsed.segments.map((segment) => segment.text).join("\n"))) return null;
+  const lines = parsed.segments.length
+    ? sungLines(parsed.segments, parsed.sampleRate)
+    : splitLyricLines(text).map((line) => ({ text: line, gap: 0 }));
+  return { lines, sections: classifyLines(lines) };
 }
 
 /** Convert detailed ASR output into sectioned lyrics suitable for music generation. */
@@ -325,10 +349,7 @@ export function formatRecognizedLyrics(value: unknown): string {
     ?? normalizeTaggedLyrics(parsed.segments.map((segment) => segment.text).join("\n"));
   if (tagged) return tagged;
 
-  const blocks = parsed.segments.length
-    ? blocksFromSegments(parsed.segments, parsed.sampleRate)
-    : [{ lines: splitLyricLines(text), start: null, end: null }];
-  return formatSections(classifyBlocks(blocks));
+  return formatSections(recognizedStructure(value)?.sections ?? []);
 }
 
 async function withPreparedAudio<T>(file: string, sampleRate: number | null, run: (wav: string) => Promise<T>) {

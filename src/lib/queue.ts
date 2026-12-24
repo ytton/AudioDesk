@@ -1,6 +1,7 @@
 import { deleteHistory, saveHistory } from "./db";
 import { beginOperation, reportFault } from "./faults";
 import { AppError, isCancelled, isFault, native } from "./native";
+import { releasePending } from "./pendingCleanup";
 import type { AppTask, TaskKind, TaskStatus } from "./types";
 import { uid } from "./utils";
 
@@ -221,8 +222,7 @@ export class TaskQueue {
       });
       const status = (patch.status as TaskStatus | undefined) ?? "completed";
       this.update(task.id, {
-        ...patch,
-        status,
+        ...releasePending({ ...patch, status }),
         finishedAt: new Date().toISOString(),
         elapsedMs: Date.now() - started,
       });

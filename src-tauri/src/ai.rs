@@ -43,6 +43,9 @@ pub struct AiChatRequest {
     pub reasoning_param: String,
     /// OpenAI 兼容的 tools 定义（JSON Schema），None 表示不启用工具
     pub tools: Option<Value>,
+    /// 软件自己在后台发起的请求：不打断用户正在进行的对话，也不受其取消影响
+    #[serde(default)]
+    pub background: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]

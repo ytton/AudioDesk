@@ -63,6 +63,12 @@ describe("musicLyricsSync", () => {
     expect(data.lines[1].start).toBeLessThan(data.lines[2].start);
   });
 
+  it("前奏、尾奏里写了歌词时照常显示段落名", () => {
+    const lyrics = "[Intro]\n醒来啦\n\n[Chorus]\n一起向前奔跑\n\n[Outro]\n慢慢走远了\n灯也灭了";
+    const spans = ["醒来啦", "一起向前奔跑", "慢慢走远了", "灯也灭了"].map((text, index) => ({ text, start: index * 5, end: index * 5 + 4 }));
+    expect(alignLyricsToTimedSegments(lyrics, spans, 20).map((line) => line.section)).toEqual(["Intro", "Chorus", "Outro", undefined]);
+  });
+
   it("anchors estimated sections to SheetSage2 ABC cover score when available", () => {
     const abc = [
       "X:1",

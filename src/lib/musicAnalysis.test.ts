@@ -137,6 +137,42 @@ describe("music analysis response parsing", () => {
     })).toBe("[Intro]\n\n[Verse 1]\n第一句\n第二句\n\n[Verse 2]\n第三句");
   });
 
+  const sung = (rows: [string, number][]) => {
+    let at = 0;
+    const segments = rows.map(([text, gap]) => {
+      const start = at + gap * 10;
+      at = start + 60;
+      return { start_sample: start, end_sample: at, text };
+    });
+    return formatRecognizedLyrics({ sample_rate: 10, segments })
+      .split("\n\n").slice(1).map((block) => { const [label, ...lines] = block.split("\n"); return `${label}${lines.length}`; });
+  };
+
+  it("慢歌每句之间都停几秒时，不把每一句拆成一段", () => {
+    expect(sung([
+      ["树叶落在窗前", 0], ["溪水流过山间", 2.8], ["月光照着旧城", 2.8], ["微风吹过屋檐", 2.9],
+      ["渡过深渊不再回头", 2.8], ["一路纤纤细数思念", 2.9], ["白雪落满长街", 4.1], ["轻轻唤醒春天", 2.8],
+      ["渡过深渊不再回头", 2.8], ["一路纤纤细数思念", 2.7],
+    ])).toEqual(["[Verse 1]4", "[Chorus]2", "[Verse 2]2", "[Chorus]2"]);
+  });
+
+  it("停顿明显长于平常时分段，孤零零的一句并入相邻段落", () => {
+    expect(sung([
+      ["第一段的开头", 0], ["早晨出门上班", 0.4], ["中午吃碗热面", 0.3], ["傍晚看看晚霞", 0.4],
+      ["间奏之后的句子", 15], ["时间慢慢流淌", 3.3], ["夜里点一盏灯", 0.4], ["安静地写封信", 0.3],
+    ])).toEqual(["[Verse 1]4", "[Verse 2]4"]);
+  });
+
+  it("只有开头两句重复的副歌按四句补齐", () => {
+    expect(sung([
+      ["闹钟没响她先来", 0], ["掀开被子催起床", 1], ["群里发来养生报", 1], ["不回消息就警告", 1],
+      ["世上只有妈妈好", 1], ["有妈的孩子像块宝", 0.4], ["冰箱塞满炖肉", 0.8], ["嘴上嫌我睡懒觉", 0],
+      ["降温三度催穿衣", 0.5], ["秋裤毛衣套个牢", 0.5],
+      ["世上只有妈妈好", 0.8], ["有妈的孩子像块宝", 0.4], ["走进温暖怀抱", 0.8], ["烦恼全都清零", 0],
+      ["唠叨都是暗号", 0.4], ["老妈真的搞笑", 0.4],
+    ])).toEqual(["[Verse 1]4", "[Chorus]4", "[Verse 2]2", "[Chorus]4", "[Outro]2"]);
+  });
+
   it("recognizes repeated lyric blocks as choruses", () => {
     expect(formatRecognizedLyrics({
       sample_rate: 10,

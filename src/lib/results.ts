@@ -1,6 +1,7 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { engineAudioDir } from "./engineApi";
 import { AppError, native } from "./native";
+import { releasePending } from "./pendingCleanup";
 import type { AppTask } from "./types";
 
 export interface OutputFile {
@@ -145,5 +146,6 @@ export async function retryCommit(task: AppTask, resultsDir: string): Promise<Pa
   const saved = await commitOutputs(resultsDir, task.id, task.pendingDir, recovery.manifest, recovery.primaryAudio);
   const partial = recovery.manifest.partial === true;
   const cancelled = recovery.manifest.cancelled === true;
-  return taskFromSave(saved, { saveError: undefined, error: !cancelled && partial ? "部分片段仍需重试" : undefined, status: cancelled ? "cancelled" : partial ? "failed" : "completed" });
+  const status = cancelled ? "cancelled" : partial ? "failed" : "completed";
+  return releasePending({ ...taskFromSave(saved, { saveError: undefined, error: !cancelled && partial ? "部分片段仍需重试" : undefined }), status });
 }

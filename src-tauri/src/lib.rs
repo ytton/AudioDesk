@@ -572,6 +572,9 @@ async fn ai_test_connection(
 async fn ai_chat(app: AppHandle, state: State<'_, AppState>, req: ai::AiChatRequest) -> CmdResult<()> {
     let _local_guard = state.local_llm.track_request(&req.base_url);
     let cancel = Arc::new(AtomicBool::new(false));
+    if req.background {
+        return ai::chat_stream(app, cancel, req).await;
+    }
     {
         let mut active = state.cancel_ai.lock().unwrap();
         if let Some(existing) = active.as_ref() {
@@ -1115,6 +1118,16 @@ fn remove_path(path: String) -> CmdResult<()> {
 }
 
 #[tauri::command]
+async fn clean_pending(finished: Vec<String>, keep: Vec<String>) -> CmdResult<u64> {
+    let root = std::path::PathBuf::from(paths::resolve().cache_dir).join(".pending");
+    tauri::async_runtime::spawn_blocking(move || {
+        files::clean_pending(&root, &finished, &keep, files::ORPHAN_PENDING_AGE)
+    })
+    .await
+    .map_err(|e| CommandError::fault("join", e.to_string(), "clean_pending"))
+}
+
+#[tauri::command]
 fn path_exists(path: String) -> bool {
     std::path::Path::new(&path).exists()
 }
@@ -1582,6 +1595,7 @@ pub fn run() {
             reveal_path,
             copy_file_to_clipboard,
             remove_path,
+            clean_pending,
             path_exists,
             file_size,
             cancel_download,

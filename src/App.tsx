@@ -29,6 +29,7 @@ import { NAV_ITEMS, navItem, normalizePage, pageForDigit, SETTINGS_ITEM, shortcu
 import { appUpdate, listenUpdateProgress, startAutoCheck } from "@/lib/appUpdate";
 import { AppUpdateDialog } from "@/components/AppUpdateDialog";
 import { notify } from "@/lib/notify";
+import { resumableDir, sweepPending } from "@/lib/pendingCleanup";
 import { player } from "@/lib/player";
 import { queue } from "@/lib/queue";
 import type { SendTarget } from "@/lib/sendTo";
@@ -291,6 +292,8 @@ export default function App() {
           // 只写回被改动的（上次退出时中断的任务），不必每次启动重写整份历史
           const before = new Set(history);
           await Promise.all(queue.list().filter((task) => !before.has(task)).map(saveHistory));
+          // 要看全部记录，只看最近的会把更早的失败任务误当成没人要的
+          void loadHistory(Infinity).then(sweepPending).catch((err) => console.warn("清理暂存目录失败", err));
         } catch (err) {
           reportFault({
             message: err instanceof Error ? err.message : "历史记录储存不可用，当前会话不会持久化任务",
@@ -459,7 +462,7 @@ export default function App() {
     if (!kind || kind === "download" || !settings) return;
     const title = `${task.title}（重试）`;
     if (kind === "speech") {
-      const snapshot = { ...task.snapshot, resumeDir: task.pendingDir || undefined };
+      const snapshot = { ...task.snapshot, resumeDir: resumableDir(task) };
       queue.enqueue(task.kind, title, snapshot, (next, signal) => executeSpeech(next, signal, settings, voices));
     } else if (kind === "music") {
       queue.enqueue("music", title, task.snapshot, (next, signal) =>

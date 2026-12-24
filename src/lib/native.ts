@@ -133,6 +133,7 @@ export const native = {
     reasoningLevel: string;
     reasoningParam: string;
     tools?: unknown[];
+    background?: boolean;
   }) => call<void>("ai_chat", { req }),
   aiChatCancel: () => call<void>("ai_chat_cancel"),
   localLlmStatus: () => call<import("./types").LocalLlmStatus>("local_llm_status"),
@@ -263,6 +264,7 @@ export const native = {
   revealPath: (path: string) => call<void>("reveal_path", { path }),
   copyFileToClipboard: (path: string) => call<void>("copy_file_to_clipboard", { path }),
   removePath: (path: string) => call<void>("remove_path", { path }),
+  cleanPending: (finished: string[], keep: string[]) => call<number>("clean_pending", { finished, keep }),
   fileSize: (path: string) => call<number | null>("file_size", { path }),
   cancelDownload: (id: string) => call<void>("cancel_download", { id }),
   pathExists: (path: string) => call<boolean>("path_exists", { path }),

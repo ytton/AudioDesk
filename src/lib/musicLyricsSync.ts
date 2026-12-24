@@ -4,7 +4,8 @@ import { ensureEngineReady, ensureLoaded, enginePost, packageIsInstalled, unload
 import { chatComplete, resolveEffectiveAi, type ChatMessage } from "./llm";
 import { loadMonoSamples } from "./mediaAudio";
 import { modelsForOperation } from "./modelDefaults";
-import { formatRecognizedLyrics, LYRIC_VOCAL_SEP_PACKAGE_ID, resolveVocalSeparationModel, separateVocals, transcriptionText } from "./musicAnalysis";
+import { structureRecognizedLyrics } from "./lyricStructure";
+import { LYRIC_VOCAL_SEP_PACKAGE_ID, resolveVocalSeparationModel, separateVocals, transcriptionText } from "./musicAnalysis";
 import { parseScoreSections } from "./musicLyricsMatch";
 import { AppError, isCancelled, native } from "./native";
 import { bytesToBase64, encodePcm16Wav } from "./record";
@@ -210,12 +211,16 @@ function parseStructuredEntries(raw: string): {
       const trailing = header[2]?.trim() || "";
       if (!sawSungLine && /^(intro|前奏|引子)$/i.test(label) && !trailing) {
         hasLeadingIntro = true;
+        // 前奏、尾奏下面也可能写了歌词，那就照常显示段落名
+        pendingSection = label;
         blankStreak = 0;
         continue;
       }
       if (sawSungLine && INSTRUMENTAL_SECTION_RE.test(label) && !trailing) {
-        if (/^(outro|尾奏|结尾)$/i.test(label)) hasTrailingOutro = true;
-        else interludeBefore = true;
+        if (/^(outro|尾奏|结尾)$/i.test(label)) {
+          hasTrailingOutro = true;
+          pendingSection = label;
+        } else interludeBefore = true;
         blankStreak = 0;
         continue;
       }
@@ -1743,14 +1748,14 @@ export async function syncMusicLyricsWithinSession(opts: SyncMusicLyricsOptions)
     }
 
     // 原始任务没有歌词时，直接基于时间线识别结果生成结构化同步歌词
-    const formatted = formatRecognizedLyrics({
+    const formatted = await structureRecognizedLyrics({
       sample_rate: rate,
       segments: collected.map((span) => ({
         start_sample: Math.round(span.start * rate),
         end_sample: Math.round(span.end * rate),
         text: span.text,
       })),
-    });
+    }, settings, signal, onStage);
     const synced = alignLyricsToTimedSegments(formatted || collected.map((s) => s.text).join("\n"), collected, totalSec);
     return {
       source: "asr" as LyricSyncSource,
