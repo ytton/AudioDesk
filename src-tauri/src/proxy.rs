@@ -263,6 +263,13 @@ pub async fn download_with_progress_with_mirror(
     progress: impl Fn(u64, u64) + Send,
 ) -> CmdResult<u64> {
     let candidates = crate::mirrors::candidate_download_urls(url, prefer_china_mirror);
+    match crate::downloader::download(&candidates, dest, cancelled, &progress).await {
+        Ok(Some(bytes)) => return Ok(bytes),
+        // 不支持分段，或多连接反复断开：改用单连接，从已下载的部分接着下
+        Ok(None) => {}
+        Err(err) if err.code == "network" => {}
+        Err(err) => return Err(err),
+    }
     download_candidates_with_progress(&candidates, dest, cancelled, progress).await
 }
 
@@ -508,14 +515,18 @@ mod download_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut request = [0; 4096];
-            let _ = socket.read(&mut request).await;
-            socket
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nRIFF")
-                .await
-                .unwrap();
-            std::future::pending::<()>().await;
+            // 第一个连接是测速，不支持分段后才是真正的下载
+            let mut open = Vec::new();
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0; 4096];
+                let _ = socket.read(&mut request).await;
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\nRIFF")
+                    .await
+                    .unwrap();
+                open.push(socket);
+            }
         });
         let root = std::env::temp_dir().join(format!("audiodesk-cancel-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();

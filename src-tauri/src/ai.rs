@@ -84,7 +84,7 @@ async fn get_models(base_url: &str, api_key: &str) -> CmdResult<Vec<String>> {
     if !status.is_success() {
         return Err(CommandError::operational(
             "upstream",
-            format!("上游返回 {status}：{}", text.chars().take(300).collect::<String>()),
+            upstream_error(status.as_u16(), &text),
             "ai_models",
         ));
     }
@@ -268,11 +268,11 @@ pub async fn chat_stream(
     if !resp.status().is_success() {
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
-        let brief = text.chars().take(300).collect::<String>();
-        done(false, Some(format!("上游返回 {status}：{brief}")), None);
+        let message = upstream_error(status.as_u16(), &text);
+        done(false, Some(message.clone()), None);
         return Err(CommandError::operational(
             "upstream",
-            format!("上游返回 {status}：{brief}"),
+            message,
             "ai_chat",
         ));
     }
@@ -336,9 +336,38 @@ pub async fn chat_stream(
     Ok(())
 }
 
+/// 从接口的错误响应里取出可读的说明，不把整段 JSON 甩给用户
+fn upstream_error(status: u16, body: &str) -> String {
+    let parsed = serde_json::from_str::<Value>(body).ok();
+    let error = parsed.as_ref().and_then(|value| value.get("error"));
+    let message = error
+        .and_then(|error| error.get("message").and_then(Value::as_str).or_else(|| error.as_str()))
+        .or_else(|| parsed.as_ref().and_then(|value| value.get("message")).and_then(Value::as_str))
+        .unwrap_or(body)
+        .trim();
+    let lower = body.to_ascii_lowercase();
+    if lower.contains("exceed_context_size") || lower.contains("context_length_exceeded") || lower.contains("maximum context length") {
+        return "对话内容超过了模型的上下文长度。请点右上角「新对话」后重试。".into();
+    }
+    if message.is_empty() {
+        return format!("模型接口返回 {status}");
+    }
+    format!("模型接口返回 {status}：{}", message.chars().take(300).collect::<String>())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upstream_errors_are_readable() {
+        let context = r#"{"error":{"code":400,"message":"request (8123 tokens) exceeds the available context size (4096 tokens), try increasing it","type":"exceed_context_size_error"}}"#;
+        assert!(upstream_error(400, context).starts_with("对话内容超过了模型的上下文长度"));
+        assert_eq!(upstream_error(401, r#"{"error":{"message":"Invalid key"}}"#), "模型接口返回 401：Invalid key");
+        assert_eq!(upstream_error(404, r#"{"error":"model not found"}"#), "模型接口返回 404：model not found");
+        assert_eq!(upstream_error(502, "<html>bad gateway</html>"), "模型接口返回 502：<html>bad gateway</html>");
+        assert_eq!(upstream_error(500, ""), "模型接口返回 500");
+    }
 
     #[test]
     fn reasoning_effort_mapping() {

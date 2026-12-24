@@ -1,7 +1,8 @@
-import { Bot, Brain, Check, ChevronDown, Copy, ImagePlus, Loader2, RotateCcw, Send, Square, Wrench, X } from "lucide-react";
+import { Bot, Brain, Check, ChevronDown, Copy, ImagePlus, Loader2, MessageSquarePlus, RotateCcw, Send, Square, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "@/components/Markdown";
 import { Button } from "@/components/ui/button";
+import { contextBudget, estimateTokens, fitMessages } from "@/lib/chatContext";
 import { chatSession, type ChatMessage, type ToolRun } from "@/lib/chatSession";
 import { aiToolDescriptors, executeAiTool, openAiTools, toolLabel } from "@/lib/aiTools";
 import { SETTINGS_CHANGED_EVENT } from "@/lib/engineInstall";
@@ -30,11 +31,6 @@ const SUGGESTIONS = [
 const SYSTEM_PROMPT =
   "你是 AudioDesk（本地音频工作台）的内置助手。用户可能让你操作软件：提交配音、克隆、音乐、转录、增强、分离、声音转换等任务时，请调用对应工具而不是只给文字建议。" +
   "提交类工具是异步的：返回任务 id 后，如用户在等待结果，可用 get_task 轮询（间隔询问，不要连续轰炸）。文件路径必须由用户提供。";
-
-/** 粗略估算 token：中英混合按 2 字符 ≈ 1 token */
-function estimateTokens(text: string) {
-  return Math.ceil(text.length / 2);
-}
 
 async function copyText(text: string) {
   try {
@@ -212,10 +208,10 @@ export function AIChatPanel(props: {
               ]
             : m.content,
         });
-      } else if (m.content || m.toolCalls?.length) {
+      } else if (m.toolCalls?.length || (m.content && !m.error)) {
         out.push({
           role: "assistant",
-          content: m.content,
+          content: m.error ? "" : m.content,
           ...(m.toolCalls?.length
             ? {
                 tool_calls: m.toolCalls.map((c) => ({
@@ -234,20 +230,6 @@ export function AIChatPanel(props: {
       }
     }
     return out;
-  }
-
-  /** 上下文裁剪：保留 system 与最近消息 */
-  function trimPayload(payload: { role: string; content: unknown }[]) {
-    const maxContext = ai.maxContextTokens > 0 ? ai.maxContextTokens : 32768;
-    const size = (m: { content: unknown }) =>
-      estimateTokens(typeof m.content === "string" ? m.content : JSON.stringify(m.content ?? ""));
-    const head = payload[0]?.role === "system" ? [payload[0]] : [];
-    let kept = payload.slice(head.length);
-    const budget = Math.max(1024, maxContext - (head[0] ? size(head[0]) : 0));
-    while (kept.length > 1 && kept.reduce((sum, m) => sum + size(m), 0) > budget) {
-      kept = kept.slice(1);
-    }
-    return [...head, ...kept];
   }
 
   function waitDone(subId: string) {
@@ -273,6 +255,8 @@ export function AIChatPanel(props: {
       setActiveId("");
       return;
     }
+    const tools = effectiveAi.toolsEnabled ? openAiTools() : null;
+    const budget = contextBudget(effectiveAi.maxContextTokens, effectiveAi.maxOutputTokens, tools ? estimateTokens(JSON.stringify(tools)) : 0);
     let round = 0;
     while (round < MAX_TOOL_ROUNDS) {
       const subId = `${replyId}#${round++}`;
@@ -288,11 +272,11 @@ export function AIChatPanel(props: {
           baseUrl: effectiveAi.baseUrl,
           apiKey: effectiveAi.apiKey,
           model: effectiveAi.model,
-          messages: trimPayload(payload),
-          maxOutput: Math.max(1, effectiveAi.maxOutputTokens),
+          messages: fitMessages(payload, budget.messages),
+          maxOutput: budget.output,
           reasoningLevel: effectiveAi.reasoningLevel,
           reasoningParam: effectiveAi.reasoningParam,
-          ...(effectiveAi.toolsEnabled ? { tools: openAiTools() } : {}),
+          ...(tools ? { tools } : {}),
         });
       } catch (err) {
         failed = err instanceof Error ? err.message : String(err);
@@ -402,6 +386,11 @@ export function AIChatPanel(props: {
           </p>
           <p className="truncate text-[12px] leading-tight text-muted-foreground">{configured ? activeModelLabel : "未配置模型"}</p>
         </div>
+        {messages.length > 0 && (
+          <Button variant="ghost" size="icon" aria-label="新对话" title="新对话（清空当前记录）" disabled={busy} onClick={() => commitMessages(() => [])}>
+            <MessageSquarePlus className="size-4" />
+          </Button>
+        )}
         <Button variant="ghost" size="icon" aria-label="关闭" onClick={props.onClose}>
           <X className="size-4" />
         </Button>
@@ -467,7 +456,7 @@ export function AIChatPanel(props: {
                         <Bot className="size-3.5" />
                       </span>
                     )}
-                    <div className={`group/msg grid min-w-0 max-w-[85%] gap-1.5 ${m.role === "user" ? "justify-items-end" : "justify-items-start"}`}>
+                    <div className={`group/msg grid min-w-0 max-w-[85%] grid-cols-[minmax(0,1fr)] gap-1.5 ${m.role === "user" ? "justify-items-end" : "justify-items-start"}`}>
                       {thinkingVisible && (
                         <ThinkingBlock
                           reasoning={m.reasoning!}
@@ -480,7 +469,7 @@ export function AIChatPanel(props: {
                       ))}
                       {m.content || !streaming ? (
                         <div
-                          className={`select-text ${m.role === "assistant" && !m.error ? "" : "whitespace-pre-wrap"} break-words rounded-[12px] px-3 py-2 text-[13px] leading-relaxed ${
+                          className={`select-text ${m.role === "assistant" && !m.error ? "" : "whitespace-pre-wrap"} max-w-full [overflow-wrap:anywhere] rounded-[12px] px-3 py-2 text-[13px] leading-relaxed ${
                             m.role === "user"
                               ? "rounded-tr-[4px] bg-primary text-white"
                               : m.error

@@ -205,7 +205,10 @@ function mockInvoke(cmd: string, args?: Record<string, unknown>): unknown {
         lyrics: index === 0 ? "[Verse]\n第一段示例歌词\n第二行示例歌词\n\n[Chorus]\n副歌示例歌词" : "", instrumental: index === 2, hasSidecar: index < 2, hasLrc: index === 1,
       }));
     case "local_llm_status":
-      return { ready: false, runtimeInstalled: false, runtimeDir: "", serverExe: "", runtimeVersion: "", running: false, healthy: false, port: null, pid: null, activeModelId: "", activeModelPath: "", backend: "", presets: [], lastError: null };
+      return { ready: false, runtimeInstalled: false, runtimeDir: "", serverExe: "", runtimeVersion: "", running: false, healthy: false, port: null, pid: null, activeModelId: "", activeModelPath: "", backend: "", presets: [
+        { id: "qwen2_5_3b_q4_k_m", name: "Qwen2.5 3B Instruct (Q4_K_M)", repo: "", filename: "", sizeBytes: 2_104_932_768, recommended: true, note: "综合推荐：支持中英日韩多语歌词批量翻译、台词翻译与 AI 对话。", tags: [], installed: false, localPath: "E:\\audio.cpp\\models\\_local_llm\\qwen2.5-3b-instruct-q4_k_m.gguf", downloadUrl: "" },
+        { id: "hy_mt1_5_1_8b_q4_k_m", name: "混元翻译 HY-MT1.5 1.8B (Q4_K_M)", repo: "", filename: "", sizeBytes: 1_133_080_512, recommended: false, note: "腾讯混元专精翻译轻量版。", tags: [], installed: true, localPath: "E:\\audio.cpp\\models\\_local_llm\\HY-MT1.5-1.8B-Q4_K_M.gguf", downloadUrl: "" },
+      ], lastError: null };
     case "get_service_status":
       return { lifecycle: "stopped", healthy: false, pid: null, port: 18080, host: "127.0.0.1", backend: "", loadedModels: 0, uiManagement: false, owned: false, version: "", lastError: null, logPath: "" };
     case "resolve_ping":

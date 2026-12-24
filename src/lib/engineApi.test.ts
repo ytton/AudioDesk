@@ -183,6 +183,13 @@ describe("model package dependencies", () => {
     ]);
   });
 
+  it("requests only the listed files and does not probe for sidecar files", async () => {
+    const pkg = families.flatMap((item) => item.packages).find((item) => item.id === "moss_transcribe_diarize_q8_0")!;
+    const before = state.downloads.length;
+    await downloadPackageFiles(pkg, modelsRoot);
+    expect(state.downloads.slice(before).map((item) => item.dest)).toEqual(requiredLocalFiles(modelsRoot, pkg));
+  });
+
   it("downloads a YuE2 VAE dependency with the parent download id", async () => {
     requiredLocalFiles(modelsRoot, main).forEach((file) => state.files.set(file, 1));
     await downloadPackageFiles(main, modelsRoot);

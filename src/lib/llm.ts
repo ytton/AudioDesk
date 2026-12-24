@@ -76,6 +76,7 @@ export async function resolveEffectiveAi(settings: Settings): Promise<AiSettings
     baseUrl: endpoint.baseUrl,
     apiKey: endpoint.apiKey,
     model: endpoint.model,
+    maxContextTokens: endpoint.contextTokens || ai.maxContextTokens,
     reasoningLevel: "none",
   };
 }

@@ -135,6 +135,7 @@ export interface LocalLlmEndpoint {
   port: number;
   pid: number | null;
   backend: string;
+  contextTokens?: number;
 }
 
 export interface McpSettings {

@@ -11,12 +11,39 @@ export interface LocalLlmSetupOptions {
   onComplete?: () => Promise<void> | void;
 }
 
+export function isLocalLlmTask(task: AppTask): boolean {
+  return task.kind === "download" && task.snapshot.localLlm === true;
+}
+
+export interface LocalLlmInstallView {
+  /** 正在进行的部署任务；没有时为 null */
+  activeId: string | null;
+  cancelling: boolean;
+  message: string;
+  percent: number | null;
+  /** 最近一次部署失败的原因；取消或重新开始后清空 */
+  error: string;
+}
+
+/** 从任务队列得出设置页要显示的部署状态。queue 里新任务在前。 */
+export function localLlmInstallView(tasks: AppTask[]): LocalLlmInstallView {
+  const task = tasks.find(isLocalLlmTask);
+  const active = Boolean(task && ACTIVE_STATUSES.has(task.status));
+  return {
+    activeId: active ? task!.id : null,
+    cancelling: task?.status === "cancelling",
+    message: active ? task!.downloadMessage || "正在准备下载…" : "",
+    percent: active ? task!.downloadPercent ?? null : null,
+    error: task?.status === "failed" ? task.error || "部署失败，请重试" : "",
+  };
+}
+
 /**
  * UI 与 MCP 共用的一键部署本地文本/翻译引擎（llama-server + GGUF 模型）队列入口。
  */
 export function enqueueLocalLlmSetup(options: LocalLlmSetupOptions = {}): AppTask {
   const existing = queue.list().find(
-    (t) => t.kind === "download" && t.snapshot.localLlm === true && ACTIVE_STATUSES.has(t.status),
+    (t) => isLocalLlmTask(t) && ACTIVE_STATUSES.has(t.status),
   );
   if (existing) return existing;
 
@@ -36,14 +63,15 @@ export function enqueueLocalLlmSetup(options: LocalLlmSetupOptions = {}): AppTas
     async (task, signal) => {
       let unlisten: (() => void) | null = null;
       try {
-        queue.update(task.id, { downloadMessage: "正在检查本地文本引擎环境…", downloadPercent: 0 });
+        queue.update(task.id, { downloadMessage: "正在检查本地文本引擎环境…", downloadPercent: undefined });
         unlisten = await onEvent<{ stage: string; downloaded: number; total: number; message: string }>(
           "local-llm-progress",
           (p) => {
             const percent = p.total > 0 ? Math.max(0, Math.min(100, (p.downloaded / p.total) * 100)) : undefined;
             queue.update(task.id, {
               downloadMessage: p.message || "正在部署本地文本模型…",
-              ...(percent !== undefined ? { downloadPercent: percent } : {}),
+              // 查询版本这类没有总量的阶段不显示百分比
+              downloadPercent: percent,
             });
           },
         );
@@ -57,7 +85,7 @@ export function enqueueLocalLlmSetup(options: LocalLlmSetupOptions = {}): AppTas
           "qwen2_5_3b_q4_k_m";
 
         if (!before.runtimeInstalled) {
-          queue.update(task.id, { downloadMessage: "正在从国内镜像下载 llama-server 引擎…", downloadPercent: 5 });
+          queue.update(task.id, { downloadMessage: "正在准备下载本地文本引擎…", downloadPercent: undefined });
           await native.installLocalLlmRuntime();
           if (signal.cancelled()) return { status: "cancelled" };
         }
@@ -73,8 +101,8 @@ export function enqueueLocalLlmSetup(options: LocalLlmSetupOptions = {}): AppTas
         }
         if (!preset.installed) {
           queue.update(task.id, {
-            downloadMessage: `正在下载 ${preset.name}（优先国内 hf-mirror.com）…`,
-            downloadPercent: 10,
+            downloadMessage: `正在准备下载 ${preset.name}…`,
+            downloadPercent: undefined,
           });
           await native.downloadLocalLlmModel(targetPreset);
           if (signal.cancelled()) return { status: "cancelled" };

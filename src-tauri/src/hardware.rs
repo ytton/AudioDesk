@@ -57,6 +57,21 @@ fn nvidia_smi_query() -> Option<(String, u64, String)> {
     Some((name, used_mb * 1024 * 1024, driver))
 }
 
+/// 第一块 NVIDIA 显卡的显存总量；没有 NVIDIA 显卡时为 None。运行期间不会变，只查一次。
+pub fn nvidia_total_memory() -> Option<u64> {
+    static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    *TOTAL.get_or_init(|| {
+        let output = std::process::Command::new("nvidia-smi")
+            .args(["--query-gpu=memory.total", "--format=csv,noheader,nounits"])
+            .creation_flags(0x08000000)
+            .output()
+            .ok()
+            .filter(|output| output.status.success())?;
+        let mb: u64 = String::from_utf8_lossy(&output.stdout).lines().next()?.trim().parse().ok()?;
+        Some(mb * 1024 * 1024)
+    })
+}
+
 fn nvidia_process_memory(pid: u32) -> Option<u64> {
     let output = std::process::Command::new("nvidia-smi")
         .args([

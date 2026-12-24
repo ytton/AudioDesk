@@ -1,6 +1,6 @@
 [package]
 name = "audiodesk"
-version = "0.2.2"
+version = "0.2.3"
 description = "Windows desktop client for audio.cpp"
 authors = ["AudioDesk"]
 license = "MIT"

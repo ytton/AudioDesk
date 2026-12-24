@@ -1,6 +1,7 @@
 mod ai;
 mod app_update;
 mod autostart;
+mod downloader;
 mod engine;
 mod mcp;
 mod mcp_tunnel;

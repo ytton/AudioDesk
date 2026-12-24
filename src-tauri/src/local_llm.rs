@@ -13,6 +13,14 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
+const KNOWN_LLAMA_ASSETS: [(&str, u64, &str); 6] = [
+    ("llama-b13683-bin-win-cuda-13.5-x64.zip", 229772825, "e4b31c154a891aa564cf9ede066c5d15fd4aab19fc716a5cfb4c082b0052f561"),
+    ("cudart-llama-bin-win-cuda-13.5-x64.zip", 426314199, "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba"),
+    ("llama-b13683-bin-win-cuda-12.4-x64.zip", 392397595, "cf8523590bd9cb51484c53a0714bdc5668eb5eac8e7a8efaee29373991a11237"),
+    ("cudart-llama-bin-win-cuda-12.4-x64.zip", 391443627, "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"),
+    ("llama-b13683-bin-win-vulkan-x64.zip", 31161518, "1ead5466700663b7229ec90b5634e68352a88eb206726462352778610ce95f3a"),
+    ("llama-b13683-bin-win-cpu-x64.zip", 27768909, "ccda6033fdd95d62093ff3239e4ffc5edaf4eb08691e7457c2bc840f85c8e545"),
+];
 const LLAMA_CPP_RELEASES_API: &str = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10";
 const USER_AGENT: &str = "AudioDesk/0.1";
 pub const DEFAULT_LOCAL_LLM_PRESET_ID: &str = "qwen2_5_3b_q4_k_m";
@@ -43,6 +51,8 @@ pub struct LocalLlmEndpoint {
     pub port: u16,
     pub pid: Option<u32>,
     pub backend: String,
+    /// 实际可用的上下文长度，前端据此裁剪对话
+    pub context_tokens: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,6 +230,8 @@ pub struct LlamaReleaseAsset {
     pub name: String,
     pub url: String,
     pub size: u64,
+    /// 官方公布的 sha256。安装包可能经第三方加速站下载，必须核对
+    pub sha256: Option<String>,
 }
 
 fn cuda_driver_major(driver: Option<&str>) -> Option<u32> {
@@ -312,6 +324,93 @@ fn emit_progress(app: Option<&AppHandle>, stage: &str, downloaded: u64, total: u
     }
 }
 
+async fn wait_cancel(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+async fn fetch_llama_releases() -> Option<Vec<(String, Vec<LlamaReleaseAsset>)>> {
+    let client = reqwest::Client::builder().user_agent(USER_AGENT).timeout(Duration::from_secs(15)).build().ok()?;
+    let resp = client
+        .get(LLAMA_CPP_RELEASES_API)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let releases: Vec<serde_json::Value> = resp.json().await.ok()?;
+    Some(
+        releases
+            .iter()
+            .filter_map(|release| {
+                let assets = release.get("assets")?.as_array()?.iter().filter_map(|a| {
+                    Some(LlamaReleaseAsset {
+                        name: a.get("name")?.as_str()?.to_string(),
+                        url: a.get("browser_download_url")?.as_str()?.to_string(),
+                        size: a.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
+                        sha256: a.get("digest").and_then(|v| v.as_str()).and_then(|v| v.strip_prefix("sha256:")).map(str::to_string),
+                    })
+                });
+                Some((release.get("tag_name")?.as_str()?.to_string(), assets.collect()))
+            })
+            .collect(),
+    )
+}
+
+/// 查不到最新版时使用的已验证版本
+fn known_llama_release() -> (String, Vec<LlamaReleaseAsset>) {
+    const TAG: &str = "b13683";
+    let assets = KNOWN_LLAMA_ASSETS
+        .iter()
+        .map(|(name, size, sha256)| LlamaReleaseAsset {
+            name: (*name).into(),
+            url: format!("https://github.com/ggml-org/llama.cpp/releases/download/{TAG}/{name}"),
+            size: *size,
+            sha256: Some((*sha256).into()),
+        })
+        .collect();
+    (TAG.into(), assets)
+}
+
+/// 下载一个发布包；上次已经下完的直接用，不重复下载
+async fn fetch_asset(
+    app: &AppHandle,
+    asset: &LlamaReleaseAsset,
+    downloads: &Path,
+    cancel: &AtomicBool,
+    prefer_mirror: bool,
+) -> CmdResult<PathBuf> {
+    let path = downloads.join(&asset.name);
+    let intact = || match &asset.sha256 {
+        Some(want) => crate::downloader::sha256_file(&path).is_ok_and(|actual| actual.eq_ignore_ascii_case(want)),
+        None => asset.size > 0 && fs::metadata(&path).is_ok_and(|meta| meta.len() == asset.size),
+    };
+    if path.exists() && intact() {
+        return Ok(path);
+    }
+    let message = format!("正在下载 {}", asset.name);
+    emit_progress(Some(app), "download", 0, asset.size, &message);
+    crate::proxy::download_with_progress_with_mirror(
+        &asset.url,
+        &path.display().to_string(),
+        cancel,
+        prefer_mirror,
+        |downloaded, total| emit_progress(Some(app), "download", downloaded, total, &message),
+    )
+    .await?;
+    if asset.sha256.is_some() && !intact() {
+        let _ = fs::remove_file(&path);
+        return Err(CommandError::operational(
+            "checksum",
+            format!("{} 和官方校验值不一致，已删除，请重试", asset.name),
+            "install_local_llm_runtime",
+        ));
+    }
+    Ok(path)
+}
+
 pub async fn install_runtime(
     app: AppHandle,
     settings: Settings,
@@ -324,46 +423,15 @@ pub async fn install_runtime(
         settings.ai.local_backend.clone()
     };
     emit_progress(Some(&app), "checking", 0, 0, "正在查询 llama.cpp 最新版…");
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(Duration::from_secs(20))
-        .build()
-        .map_err(|e| CommandError::operational("network", format!("创建网络客户端失败：{e}"), "install_local_llm_runtime"))?;
-    let resp = client
-        .get(LLAMA_CPP_RELEASES_API)
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| CommandError::operational("network", format!("检查 llama.cpp 版本失败：{e}"), "install_local_llm_runtime"))?;
-    if !resp.status().is_success() {
-        return Err(CommandError::operational(
-            "github",
-            format!("GitHub 返回 {}", resp.status()),
-            "install_local_llm_runtime",
-        ));
-    }
-    let releases: Vec<serde_json::Value> = resp.json().await.map_err(|e| {
-        CommandError::operational("parse", format!("解析 llama.cpp 版本列表失败：{e}"), "install_local_llm_runtime")
-    })?;
-    let mut selected: Option<(String, LlamaReleaseAsset, Option<LlamaReleaseAsset>)> = None;
-    for rel in releases {
-        let tag = rel.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-        let raw_assets = rel.get("assets").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-        let parsed: Vec<LlamaReleaseAsset> = raw_assets
-            .into_iter()
-            .filter_map(|a| {
-                Some(LlamaReleaseAsset {
-                    name: a.get("name")?.as_str()?.to_string(),
-                    url: a.get("browser_download_url")?.as_str()?.to_string(),
-                    size: a.get("size").and_then(|v| v.as_u64()).unwrap_or(0),
-                })
-            })
-            .collect();
-        if let Some((bin, cudart)) = pick_llama_assets(&parsed, &backend, hw.cuda_driver.as_deref()) {
-            selected = Some((tag, bin.clone(), cudart.cloned()));
-            break;
-        }
-    }
+    // GitHub 接口在国内经常连不上或被限流，查不到新版就用内置的已知版本，不让部署卡在这一步
+    let releases = tokio::select! {
+        _ = wait_cancel(&cancel) => return Err(CommandError::cancelled("install_local_llm_runtime")),
+        found = fetch_llama_releases() => found.unwrap_or_default(),
+    };
+    let selected = releases.into_iter().chain([known_llama_release()]).find_map(|(tag, assets)| {
+        let (bin, cudart) = pick_llama_assets(&assets, &backend, hw.cuda_driver.as_deref())?;
+        Some((tag, bin.clone(), cudart.cloned()))
+    });
     let Some((tag, bin_asset, cudart_asset)) = selected else {
         return Err(CommandError::operational(
             "not_found",
@@ -384,43 +452,22 @@ pub async fn install_runtime(
     let downloads = PathBuf::from(paths::resolve().downloads_dir);
     fs::create_dir_all(&downloads).ok();
 
-    let bin_zip = downloads.join(&bin_asset.name);
-    emit_progress(Some(&app), "download", 0, bin_asset.size, &format!("正在下载 {}", bin_asset.name));
-    crate::proxy::download_with_progress_with_mirror(
-        &bin_asset.url,
-        &bin_zip.display().to_string(),
-        &cancel,
-        settings.prefer_china_mirror,
-        |downloaded, total| {
-            emit_progress(Some(&app), "download", downloaded, total, &format!("正在下载 {}", bin_asset.name));
-        },
-    )
-    .await?;
+    let mut packages = Vec::new();
+    for asset in std::iter::once(&bin_asset).chain(&cudart_asset) {
+        packages.push(fetch_asset(&app, asset, &downloads, &cancel, settings.prefer_china_mirror).await?);
+    }
     if cancel.load(Ordering::Relaxed) {
         return Err(CommandError::cancelled("install_local_llm_runtime"));
     }
 
-    let mut cudart_zip: Option<PathBuf> = None;
-    if let Some(cudart) = &cudart_asset {
-        let path = downloads.join(&cudart.name);
-        emit_progress(Some(&app), "download", 0, cudart.size, &format!("正在下载 CUDA 运行库 {}", cudart.name));
-        crate::proxy::download_with_progress_with_mirror(
-            &cudart.url,
-            &path.display().to_string(),
-            &cancel,
-            settings.prefer_china_mirror,
-            |downloaded, total| {
-                emit_progress(Some(&app), "download", downloaded, total, &format!("正在下载 {}", cudart.name));
-            },
-        )
-        .await?;
-        cudart_zip = Some(path);
-    }
-
     emit_progress(Some(&app), "extract", 100, 100, "正在解压 llama-server…");
-    crate::engine::extract_zip(&bin_zip, &staging)?;
-    if let Some(czip) = &cudart_zip {
-        crate::engine::extract_zip(czip, &staging)?;
+    for package in &packages {
+        if let Err(err) = crate::engine::extract_zip(package, &staging) {
+            // 压缩包损坏时删掉，重试才会重新下载
+            let _ = fs::remove_file(package);
+            let _ = fs::remove_dir_all(&staging);
+            return Err(err);
+        }
     }
     if find_server_exe(&staging).is_none() {
         let _ = fs::remove_dir_all(&staging);
@@ -446,6 +493,9 @@ pub async fn install_runtime(
             let _ = fs::remove_dir_all(&staging);
             CommandError::operational("io", format!("落位 llama-server 失败：{e}"), "install_local_llm_runtime")
         })?;
+    }
+    for package in &packages {
+        let _ = fs::remove_file(package);
     }
     emit_progress(Some(&app), "ready", 100, 100, &format!("本地文本引擎已就绪（{tag}）"));
     Ok(tag)
@@ -478,17 +528,27 @@ pub async fn download_preset_model(
         preset.size_bytes,
         &format!("正在下载 {}", preset.name),
     );
-    crate::proxy::download_url_to_file_with_mirror(
+    // 不能用 download_url_to_file_with_mirror：它发的事件没有 stage 和 message，界面会显示 undefined
+    crate::proxy::download_with_progress_with_mirror(
         &preset.download_url,
         &preset.local_path,
-        Some(&app),
-        "local-llm-progress",
         &cancel,
         settings.prefer_china_mirror,
+        |downloaded, total| {
+            emit_progress(Some(&app), "download", downloaded, total, &format!("正在下载 {}", preset.name));
+        },
     )
     .await?;
     emit_progress(Some(&app), "ready", preset.size_bytes, preset.size_bytes, &format!("{} 已下载完成", preset.name));
     Ok(preset.local_path)
+}
+
+/// 按硬件自动决定上下文长度，依次尝试，不需要用户填写。
+/// 助手的工具说明就要七八千 token，所以从 16384 起步；显存 8 GB 以上用满 32768（多占约 1 GB）。
+/// 放不下时再退一档，至少保证翻译可用。
+fn context_candidates(backend: &str, vram_bytes: Option<u64>) -> Vec<u64> {
+    let roomy = backend != "cpu" && vram_bytes.is_some_and(|bytes| bytes >= 7_500 * 1024 * 1024);
+    if roomy { vec![32768, 16384, 8192] } else { vec![16384, 8192] }
 }
 
 fn now_epoch_ms() -> u64 {
@@ -508,6 +568,9 @@ struct LocalLlmInner {
     model_id: String,
     model_path: String,
     backend: String,
+    /// 按硬件选定的上下文，和实际启动成功的上下文（显存不够时会更小）
+    wanted_context: u64,
+    context: u64,
     last_error: Option<String>,
     stderr_tail: Vec<String>,
     generation: u64,
@@ -542,6 +605,8 @@ impl LocalLlmState {
                 model_id: String::new(),
                 model_path: String::new(),
                 backend: String::new(),
+                wanted_context: 0,
+                context: 0,
                 last_error: None,
                 stderr_tail: Vec::new(),
                 generation: 0,
@@ -666,19 +731,20 @@ impl LocalLlmState {
         };
         let model_path_str = model_path.display().to_string();
         let backend = effective_local_backend(&settings.ai.local_backend, server_exe.parent());
+        let contexts = context_candidates(&backend, crate::hardware::nvidia_total_memory());
 
         // 若已以相同模型与后端运行且健康，直接复用并刷新活跃时间
         let reuse = {
             let mut inner = self.inner.lock().unwrap();
-            let same = inner.model_path == model_path_str && inner.backend == backend;
+            let same = inner.model_path == model_path_str && inner.backend == backend && inner.wanted_context == contexts[0];
             let alive = inner.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
             if same && alive {
-                inner.port.map(|port| (port, inner.child.as_ref().map(|c| c.id())))
+                inner.port.map(|port| (port, inner.child.as_ref().map(|c| c.id()), inner.context))
             } else {
                 None
             }
         };
-        if let Some((port, pid)) = reuse {
+        if let Some((port, pid, context_tokens)) = reuse {
             if health_ok(port).await {
                 self.last_used_ms.store(now_epoch_ms(), Ordering::Relaxed);
                 return Ok(LocalLlmEndpoint {
@@ -688,30 +754,59 @@ impl LocalLlmState {
                     port,
                     pid,
                     backend,
+                    context_tokens,
                 });
             }
         }
 
+        let last = contexts.len() - 1;
+        for (index, context) in contexts.iter().copied().enumerate() {
+            match self
+                .start_server(&app, &settings, &server_exe, &model_id, &model_path, &backend, contexts[0], context)
+                .await
+            {
+                Err(err) if index < last && err.code == "spawn_exited" => continue,
+                result => return result,
+            }
+        }
+        unreachable!("最后一个候选必定返回")
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn start_server(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        settings: &Settings,
+        server_exe: &Path,
+        model_id: &str,
+        model_path: &Path,
+        backend: &str,
+        wanted_context: u64,
+        context: u64,
+    ) -> CmdResult<LocalLlmEndpoint> {
         self.stop(None);
         let port = find_free_local_port(DEFAULT_LOCAL_LLM_PORT).ok_or_else(|| {
             CommandError::operational("port", "没有可用的本地文本服务端口", "ensure_local_llm_running")
         })?;
 
         let ngl = if backend == "cpu" { "0" } else { "99" };
-        let work_dir = server_exe.parent().unwrap_or(&rt_dir);
-        let mut cmd = Command::new(&server_exe);
+        let work_dir = server_exe.parent().unwrap_or(Path::new("."));
+        let mut cmd = Command::new(server_exe);
         cmd.arg("-m")
-            .arg(&model_path)
+            .arg(model_path)
             .arg("--host")
             .arg("127.0.0.1")
             .arg("--port")
             .arg(port.to_string())
             .arg("-c")
-            .arg("4096")
+            .arg(context.to_string())
+            // 只有本软件自己用，不分槽，整段上下文都给一个请求
+            .arg("--parallel")
+            .arg("1")
             .arg("-ngl")
             .arg(ngl)
             .arg("--alias")
-            .arg(&model_id)
+            .arg(model_id)
             .current_dir(work_dir)
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
@@ -749,9 +844,11 @@ impl LocalLlmState {
             let gen = inner.generation;
             inner.child = Some(child);
             inner.port = Some(port);
-            inner.model_id = model_id.clone();
-            inner.model_path = model_path_str;
-            inner.backend = backend.clone();
+            inner.model_id = model_id.to_string();
+            inner.model_path = model_path.display().to_string();
+            inner.backend = backend.to_string();
+            inner.wanted_context = wanted_context;
+            inner.context = context;
             inner.last_error = None;
             inner.stderr_tail.clear();
             gen
@@ -769,14 +866,14 @@ impl LocalLlmState {
                     inner.child = None;
                     inner.port = None;
                     inner.last_error = Some(msg.clone());
-                    return Err(CommandError::operational("spawn", msg, "ensure_local_llm_running"));
+                    return Err(CommandError::operational("spawn_exited", msg, "ensure_local_llm_running"));
                 }
             }
             if health_ok(port).await {
                 break;
             }
             if SystemTime::now() >= deadline {
-                self.stop(Some(&app));
+                self.stop(Some(app));
                 return Err(CommandError::operational("timeout", "本地文本模型加载超时（60s）", "ensure_local_llm_running"));
             }
             tokio::time::sleep(Duration::from_millis(350)).await;
@@ -821,10 +918,11 @@ impl LocalLlmState {
         Ok(LocalLlmEndpoint {
             base_url: format!("http://127.0.0.1:{port}/v1"),
             api_key: String::new(),
-            model: model_id,
+            model: model_id.to_string(),
             port,
             pid: Some(pid),
-            backend,
+            backend: backend.to_string(),
+            context_tokens: context,
         })
     }
 }
@@ -848,7 +946,24 @@ mod tests {
         LlamaReleaseAsset {
             name: name.into(),
             url: format!("https://example.com/{name}"),
+            sha256: None,
             size: 100,
+        }
+    }
+
+    #[test]
+    fn known_release_covers_every_backend() {
+        let (tag, assets) = known_llama_release();
+        for (backend, driver, expected) in [
+            ("cuda", Some("590.1"), "cuda-13.5"),
+            ("cuda", Some("560.1"), "cuda-12.4"),
+            ("vulkan", None, "vulkan"),
+            ("cpu", None, "cpu"),
+        ] {
+            let (bin, cudart) = pick_llama_assets(&assets, backend, driver).unwrap();
+            assert!(bin.name.contains(expected) && bin.name.contains(&tag));
+            assert_eq!(cudart.is_some(), backend == "cuda");
+            assert!(bin.sha256.as_ref().is_some_and(|sha| sha.len() == 64));
         }
     }
 
@@ -873,6 +988,15 @@ mod tests {
         let (bin_cpu, rt_cpu) = pick_llama_assets(&assets, "cpu", None).unwrap();
         assert_eq!(bin_cpu.name, "llama-b13331-bin-win-cpu-x64.zip");
         assert!(rt_cpu.is_none());
+    }
+
+    #[test]
+    fn context_is_large_enough_for_the_assistant_and_falls_back() {
+        const GB: u64 = 1024 * 1024 * 1024;
+        assert_eq!(context_candidates("cuda", Some(8 * GB)), vec![32768, 16384, 8192]);
+        assert_eq!(context_candidates("cuda", Some(6 * GB)), vec![16384, 8192]);
+        assert_eq!(context_candidates("cpu", Some(24 * GB)), vec![16384, 8192]);
+        assert_eq!(context_candidates("vulkan", None), vec![16384, 8192]);
     }
 
     #[test]

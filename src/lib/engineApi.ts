@@ -189,6 +189,9 @@ export async function ensureEngineReady(signal?: { cancelled: () => boolean }): 
   return after.healthy ? after : waitHealthy(signal);
 }
 
+/** 目录没列出、但仓库里确实带有 config.json 的模型。其他模型不去试探，免得白等几个源挨个返回 404 */
+const PACKAGES_WITH_CONFIG = new Set(["sopro_v2_turbo_f16", "vibeasr_bitnet_i2_s", "vietneu_tts_v3_turbo_q8_0"]);
+
 export async function downloadPackageFiles(
   pkg: ModelPackage,
   modelsRoot: string,
@@ -212,7 +215,7 @@ async function downloadPackageWithDependencies(
   visited.add(pkg.id);
   const destDir = packageLocalDir(modelsRoot, pkg);
   await native.ensureDir(destDir);
-  const extras = pkg.download?.files ? [] : ["config.json", "voices.json", "vocab.tsv"];
+  const extras = PACKAGES_WITH_CONFIG.has(pkg.id) ? ["config.json"] : [];
   const listed = pkg.files.length ? pkg.files : [];
   const files = [...new Set([...listed, ...extras.map((f) => `${pkg.strip_prefix ? pkg.strip_prefix + "/" : ""}${f}`)])];
   for (const file of files) {
@@ -232,7 +235,9 @@ async function downloadPackageWithDependencies(
     try {
       await native.downloadUrl(url, dest, "model-progress", downloadId);
     } catch (err) {
-      if (!(pkg.files.includes(file)) && err instanceof AppError && err.payload.code === "http" && /404/.test(err.message)) continue;
+      // 附带文件不是必需的，下载失败不影响已经下好的模型
+      const wasCancelled = err instanceof AppError && err.payload.category === "cancelled";
+      if (!pkg.files.includes(file) && !wasCancelled) continue;
       throw err;
     }
   }

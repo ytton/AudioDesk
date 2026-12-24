@@ -227,7 +227,7 @@ export function aiToolDescriptors(): AiToolDef[] {
     },
     {
       name: "download_model",
-      description: "自动下载并安装缺失的 AudioDesk 模型包（传模型包 packageId 或模型家族 family）。默认优先走国内镜像（hf-mirror.com）并支持失败自动回退官方源与断点续传；若已完整安装则直接返回已安装状态；下载异步入队，返回 taskId 后用 get_task 轮询 downloadPercent 与 status 直到 completed。",
+      description: "自动下载并安装缺失的 AudioDesk 模型包（传模型包 packageId 或模型家族 family）。默认自动选择最快的下载源（魔搭、国内镜像、官方源），支持多线程和断点续传；若已完整安装则直接返回已安装状态；下载异步入队，返回 taskId 后用 get_task 轮询 downloadPercent 与 status 直到 completed。",
       inputSchema: {
         type: "object",
         properties: {
@@ -889,7 +889,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         return { ok: true, value };
       }
       case "download_model": {
-        const requested = str(args.model);
+        const requested = str(args.model) || str(args.packageId);
         if (!requested) return { ok: false, error: "缺少 model 参数，请传入 packageId 或 family ID。" };
         const exact = packageById(requested);
         const target = exact ?? (() => {
