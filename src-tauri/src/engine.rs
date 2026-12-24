@@ -333,6 +333,49 @@ pub fn prepare_cuda_runtime(engine_dir: &Path) {
     }
 }
 
+/// 显卡版引擎启动所需的 CUDA 库。引擎压缩包里不含它们，官方另发一个 cudart 包。
+fn required_cuda_libs(engine_dir: &Path) -> &'static [&'static str] {
+    const V13: &[&str] = &["cudart64_13.dll", "cublas64_13.dll", "cublasLt64_13.dll", "cufft64_12.dll"];
+    const V12: &[&str] = &["cudart64_12.dll", "cublas64_12.dll", "cublasLt64_12.dll", "cufft64_11.dll"];
+    if !engine_dir.join("ggml-cuda.dll").exists() {
+        return &[];
+    }
+    // 安装目录名不一定带 CUDA 版本，直接看引擎程序引用的是哪一代 cufft
+    let exe = fs::read(engine_dir.join("audiocpp_server.exe")).unwrap_or_default();
+    let needle = b"cufft64_11.dll";
+    if exe.windows(needle.len()).any(|w| w.eq_ignore_ascii_case(needle)) { V12 } else { V13 }
+}
+
+/// 引擎目录、NVIDIA 工具包和 PATH 里都找不到的 CUDA 库
+pub fn missing_cuda_libs(engine_dir: &Path) -> Vec<&'static str> {
+    let mut dirs = vec![engine_dir.to_path_buf()];
+    dirs.extend(cuda_path_prefix().iter().flat_map(|p| std::env::split_paths(p).collect::<Vec<_>>()));
+    dirs.extend(std::env::var_os("PATH").iter().flat_map(|p| std::env::split_paths(p).collect::<Vec<_>>()));
+    required_cuda_libs(engine_dir)
+        .iter()
+        .copied()
+        .filter(|lib| !dirs.iter().any(|dir| dir.join(lib).is_file()))
+        .collect()
+}
+
+/// 由引擎包地址推出同版本 cudart 包地址；不是 Windows 显卡版则为 None
+fn cudart_url(engine_url: &str) -> Option<String> {
+    (engine_url.contains("-bin-windows-x64-cuda") && engine_url.ends_with(".zip"))
+        .then(|| engine_url.replacen("-bin-windows-", "-cudart-windows-", 1))
+}
+
+/// 优先从本机其他引擎目录借用 CUDA 库（同盘用硬链接，不占额外空间）
+fn borrow_cuda_libs(engine_dir: &Path, sources: &[PathBuf]) {
+    for lib in missing_cuda_libs(engine_dir) {
+        let target = engine_dir.join(lib);
+        if let Some(src) = sources.iter().map(|dir| dir.join(lib)).find(|p| p.is_file()) {
+            if fs::hard_link(&src, &target).is_err() {
+                let _ = fs::copy(&src, &target);
+            }
+        }
+    }
+}
+
 pub fn cuda_path_prefix() -> Option<String> {
     let dirs = [
         PathBuf::from(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.3\bin\x64"),
@@ -419,6 +462,26 @@ pub fn probe_install(dir: &str) -> CmdResult<EngineProbe> {
     })
 }
 
+/// 读取引擎目录下 `model_specs/*.json`。单个文件损坏只跳过它，不影响其余模型。
+pub fn read_model_specs(engine_dir: &Path) -> Vec<serde_json::Value> {
+    if engine_dir.as_os_str().is_empty() {
+        return Vec::new();
+    }
+    let Ok(entries) = fs::read_dir(engine_dir.join("model_specs")) else {
+        return Vec::new();
+    };
+    let mut files: Vec<_> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json")))
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .filter_map(|path| serde_json::from_slice(&fs::read(path).ok()?).ok())
+        .collect()
+}
+
 fn infer_version(root: &Path, help: &str) -> String {
     for line in help.lines() {
         let lower = line.to_lowercase();
@@ -495,6 +558,32 @@ pub async fn download_and_extract(
     if let Err(err) = probe_install(&staging.display().to_string()) {
         let _ = fs::remove_dir_all(&staging);
         return Err(err);
+    }
+    if let Some(cudart) = cudart_url(&url) {
+        let mut sources = vec![dest.clone()];
+        if let Some(root) = dest.parent() {
+            sources.extend(discover_installs(&root.display().to_string()).into_iter().map(|p| PathBuf::from(p.path)));
+        }
+        borrow_cuda_libs(&staging, &sources);
+        if !missing_cuda_libs(&staging).is_empty() {
+            let runtime_zip = downloads.join(cudart.rsplit('/').next().unwrap_or("cudart.zip"));
+            emit_progress(&app, "download", 0, 0, "正在下载 CUDA 运行库");
+            let fetched = crate::proxy::download_with_progress_with_mirror(
+                &cudart, &runtime_zip.display().to_string(), &cancel, prefer_china_mirror,
+                |downloaded, total| emit_progress(&app, "download", downloaded, total, "正在下载 CUDA 运行库"),
+            ).await;
+            if cancel.load(Ordering::Relaxed) {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(CommandError::cancelled("download_engine"));
+            }
+            if let Err(err) = fetched.and_then(|_| {
+                emit_progress(&app, "extract", downloaded, total, "正在解压 CUDA 运行库");
+                extract_zip(&runtime_zip, &staging)
+            }) {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(err);
+            }
+        }
     }
     // 原地替换：目标目录存在时先挪走旧版本，再落位新版本，避免新旧并存
     if dest.exists() {
@@ -674,6 +763,50 @@ pub fn recommend_asset<'a>(release: &'a EngineRelease, backend: &str) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_specs_skip_broken_files() {
+        let root = tempfile::tempdir().unwrap();
+        assert!(read_model_specs(root.path()).is_empty());
+        assert!(read_model_specs(Path::new("")).is_empty());
+        let dir = root.path().join("model_specs");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("b.json"), r#"{"family":"b"}"#).unwrap();
+        fs::write(dir.join("a.json"), r#"{"family":"a"}"#).unwrap();
+        fs::write(dir.join("broken.json"), "{").unwrap();
+        fs::write(dir.join("readme.txt"), "{}").unwrap();
+        let families: Vec<_> = read_model_specs(root.path()).iter().map(|v| v["family"].as_str().unwrap().to_string()).collect();
+        assert_eq!(families, ["a", "b"]);
+    }
+
+    #[test]
+    fn cuda_engine_reports_and_borrows_missing_libs() {
+        let root = tempfile::tempdir().unwrap();
+        let engine = root.path().join("v9-cuda13.3");
+        let other = root.path().join("other");
+        fs::create_dir_all(&engine).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        // CPU 版不需要 CUDA 库
+        assert!(required_cuda_libs(&engine).is_empty());
+        fs::write(engine.join("ggml-cuda.dll"), b"x").unwrap();
+        assert!(required_cuda_libs(&engine).contains(&"cublas64_13.dll"));
+        fs::write(engine.join("audiocpp_server.exe"), b"..cufft64_11.dll..").unwrap();
+        assert!(required_cuda_libs(&engine).contains(&"cublas64_12.dll"));
+        for lib in required_cuda_libs(&engine) {
+            fs::write(other.join(lib), lib).unwrap();
+        }
+        borrow_cuda_libs(&engine, &[other]);
+        assert!(missing_cuda_libs(&engine).is_empty());
+    }
+
+    #[test]
+    fn cudart_url_only_for_windows_cuda_builds() {
+        assert_eq!(
+            cudart_url("https://x/v0.9.9/audio-v0.9.9-bin-windows-x64-cuda13.3.zip").as_deref(),
+            Some("https://x/v0.9.9/audio-v0.9.9-cudart-windows-x64-cuda13.3.zip")
+        );
+        assert!(cudart_url("https://x/audio-v0.9.9-bin-windows-x64-vulkan.zip").is_none());
+    }
 
     #[test]
     fn parse_windows_cuda_asset() {

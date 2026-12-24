@@ -86,6 +86,7 @@ export const native = {
       { release, backend },
     ),
   probe: (dir: string) => call<EngineProbe>("probe_engine", { dir }),
+  readEngineModelSpecs: () => call<unknown[]>("read_engine_model_specs"),
   listLocalEngines: () => call<EngineProbe[]>("list_local_engines"),
   deleteEngine: (dir: string) => call<void>("delete_engine", { dir }),
   attach: (dir: string) => call<EngineProbe>("attach_engine", { dir }),
@@ -223,6 +224,7 @@ export const native = {
   deleteLora: (path: string) => call<void>("delete_lora", { path }),
   openLoraDir: () => call<string>("open_lora_dir"),
   loraTrainEnvStatus: () => call<LoraTrainEnvStatus>("lora_train_env_status"),
+  loraTrainInstallCuda: () => call<string>("lora_train_install_cuda"),
   loraTrainScanDataset: (dir: string) => call<DatasetTrack[]>("lora_train_scan_dataset", { dir }),
   loraTrainSaveSidecar: (
     audioPath: string,
@@ -263,7 +265,7 @@ export const native = {
   downloadUrl: (url: string, dest: string, event?: string, id?: string) =>
     call<number>("download_url", { url, dest, event, id }),
   saveWindowState: (window: Settings["window"]) => call<void>("save_window_state", { window }),
-  openMusicPlayer: (taskId: string, title?: string) => call<void>("open_music_player", { taskId, title: title || null }),
+  openMusicPlayer: (taskId: string, title?: string) => call<void>("open_music_player", { taskId, title: title || null, dark: document.documentElement.dataset.theme === "dark" }),
   showMainWindow: () => call<void>("show_main_window"),
   requestExit: (force = false) => call<void>("request_exit", { force }),
   reportNativeFault: (message: string, details?: string) =>

@@ -1,3 +1,4 @@
+import { Slider } from "@/components/ui/slider";
 import { useState } from "react";
 import { Input, Textarea } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
@@ -119,18 +120,17 @@ export function EmotionControl(props: {
       )}
 
       {alphaSpec && (
-        <label className="ad-field">
-          <span>情绪强度 {props.values[alphaSpec.name] ? `· ${props.values[alphaSpec.name]}` : ""}</span>
-          <input
-            type="range"
-            min={0}
-            max={1}
+        <div className="ad-field">
+          <span>情绪强度</span>
+          <Slider
+            aria-label="情绪强度"
             step={0.05}
-            value={props.values[alphaSpec.name] || "0.5"}
-            onChange={(e) => set(alphaSpec.name, e.target.value)}
-            className="ad-range"
+            origin={0.5}
+            digits={2}
+            value={Number(props.values[alphaSpec.name] || "0.5")}
+            onChange={(v) => set(alphaSpec.name, String(v))}
           />
-        </label>
+        </div>
       )}
     </div>
   );

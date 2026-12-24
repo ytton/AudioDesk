@@ -43,7 +43,7 @@ describe("loraLabeling", () => {
   });
 
   it("previews triggered prompt and scales BPM cleanly", () => {
-    expect(previewTriggeredPrompt("Mandarin, indie pop", "my_band")).toBe("my_band, Mandarin, indie pop");
+    expect(previewTriggeredPrompt("Mandarin, indie pop", "my_band")).toBe("my_band, in the style of my_band. Mandarin, indie pop");
     expect(previewTriggeredPrompt("my_band, Mandarin, indie pop", "my_band")).toBe("my_band, Mandarin, indie pop");
     expect(scaleBpm("160", 0.5)).toBe("80");
     expect(scaleBpm("68", 2)).toBe("136");

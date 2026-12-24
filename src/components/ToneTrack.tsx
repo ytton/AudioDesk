@@ -210,7 +210,7 @@ export function ToneTrack(props: {
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 px-2.5 text-[11.5px]"
+                className="h-7 px-2.5 text-[12px]"
                 disabled={!take.source || props.transcribing || props.busy}
                 onClick={props.onTranscribe}
               >

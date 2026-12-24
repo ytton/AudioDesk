@@ -59,6 +59,9 @@ const PIPELINE_STAGES: { id: string; label: string }[] = [
   { id: "train", label: "联合训练" },
 ];
 
+// 与 lora_train.rs 的 LoraTrainRecipe::resolved 保持一致
+const PRESET_SAVES: Partial<Record<LoraTrainRecipe["preset"], number>> = { fast: 10, balanced: 10, thorough: 10 };
+
 const PRESET_CARDS: { id: LoraTrainRecipe["preset"]; title: string; meta: string }[] = [
   { id: "fast", title: "快速试样", meta: "100 步 · LoKr 128" },
   { id: "balanced", title: "均衡推荐", meta: "200 步 · LoKr 128" },
@@ -115,17 +118,17 @@ function LossChart({ steps }: { steps: TrainingStepPoint[] }) {
           const v = maxVal - rangeVal * ratio;
           return (
             <g key={ratio}>
-              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e5ecf6" strokeDasharray="3 3" />
-              <text x={padL - 5} y={y + 3.5} textAnchor="end" fontSize="9.5" fill="#64748b">
+              <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="var(--line)" strokeDasharray="3 3" />
+              <text x={padL - 5} y={y + 3.5} textAnchor="end" fontSize="9.5" fill="var(--ink-3)">
                 {v.toFixed(2)}
               </text>
             </g>
           );
         })}
-        <path d={arPath} fill="none" stroke="#1a73e8" strokeWidth="1.9" strokeLinejoin="round" />
-        <path d={narPath} fill="none" stroke="#ea580c" strokeWidth="1.9" strokeLinejoin="round" />
-        <text x={padL} y={height - 5} fontSize="9.5" fill="#64748b">Step {minStep}</text>
-        <text x={width - padR} y={height - 5} textAnchor="end" fontSize="9.5" fill="#64748b">Step {maxStep}</text>
+        <path d={arPath} fill="none" stroke="var(--speech)" strokeWidth="1.9" strokeLinejoin="round" />
+        <path d={narPath} fill="none" stroke="var(--sfx)" strokeWidth="1.9" strokeLinejoin="round" />
+        <text x={padL} y={height - 5} fontSize="9.5" fill="var(--ink-3)">Step {minStep}</text>
+        <text x={width - padR} y={height - 5} textAnchor="end" fontSize="9.5" fill="var(--ink-3)">Step {maxStep}</text>
       </svg>
     </div>
   );
@@ -153,6 +156,7 @@ export function LoraTrainingView(props: {
   const [recipe, setRecipe] = useState<LoraTrainRecipe>(DEFAULT_RECIPE);
   const [unloadBeforeTrain, setUnloadBeforeTrain] = useState(true);
   const [busyAction, setBusyAction] = useState(false);
+  const [cudaPercent, setCudaPercent] = useState<number | null>(null);
   const [packDownload, setPackDownload] = useState<AppTask | null>(null);
   const logsEndRef = useRef<HTMLDivElement>(null);
   const prevPackDownloadStatus = useRef<string>("");
@@ -204,7 +208,9 @@ export function LoraTrainingView(props: {
 
   useEffect(() => {
     if (snap?.status === "running") {
-      logsEndRef.current?.scrollIntoView({ block: "end" });
+      // 只滚动日志框自身；scrollIntoView 会把整页一起拽走
+      const box = logsEndRef.current?.parentElement;
+      if (box) box.scrollTop = box.scrollHeight;
     }
   }, [snap?.logs.length, snap?.status]);
 
@@ -222,20 +228,27 @@ export function LoraTrainingView(props: {
     [props.tracks],
   );
 
+  const checkpointCount =
+    PRESET_SAVES[recipe.preset] ?? Math.max(1, Math.ceil(recipe.steps / Math.max(1, recipe.saveEvery)));
+
   async function startTraining(resumeRun?: SavedRunSummary) {
     if (!env?.packReady) {
-      props.onNotice("请先安装 YuE2 联合 LoRA 训练套件（约 6.8 GB）。");
+      props.onNotice("请先安装 YuE2 联合 LoRA 训练套件（约 7.3 GB）。");
       props.onNeedModel(YUE2_LORA_TRAINER_PACK_ID);
+      return;
+    }
+    if (!env.cudaRuntimeReady) {
+      props.onNotice("训练器还缺显卡运行库，请先点「安装显卡运行库」。");
       return;
     }
     const targetDir = resumeRun ? resumeRun.datasetDir : props.datasetDir;
     if (!targetDir) {
-      props.onNotice("请先在「① 数据集与打标」中选择歌曲文件夹并完成标注。");
+      props.onNotice("请先在「数据集与打标」中选择歌曲文件夹并完成标注。");
       props.onGoLabeling();
       return;
     }
     if (!resumeRun && styledCount === 0) {
-      props.onNotice("当前数据集还没有任何曲目完成风格打标，请先到「① 数据集与打标」完成标注再训练。");
+      props.onNotice("当前数据集还没有任何曲目完成风格打标，请先到「数据集与打标」完成标注再训练。");
       props.onGoLabeling();
       return;
     }
@@ -267,6 +280,21 @@ export function LoraTrainingView(props: {
       props.onNotice(err instanceof Error ? err.message : String(err));
     } finally {
       setBusyAction(false);
+    }
+  }
+
+  async function installCuda() {
+    setCudaPercent(0);
+    const unlisten = await onEvent<number>("lora-cuda-progress", setCudaPercent);
+    try {
+      await native.loraTrainInstallCuda();
+      props.onNotice("显卡运行库已就绪，可以开始训练。");
+    } catch (err) {
+      props.onNotice(err instanceof Error ? err.message : String(err));
+    } finally {
+      unlisten();
+      setCudaPercent(null);
+      await refreshEnv();
     }
   }
 
@@ -321,10 +349,11 @@ export function LoraTrainingView(props: {
   return (
     <div className="ad-train-layout">
       {/* 左列：依赖检测 + 数据集制备 + 配方配置 */}
+      <div className="cp-sheet">
       <div className="ad-train-col tool-scroll">
         <section className="ad-music-section">
           <div className="ad-music-section-head">
-            <div><Cpu /><span>原生训练引擎（HOT-Step-CPP · 零 Python）</span></div>
+            <div><Cpu /><span>训练环境</span></div>
             <button
               type="button"
               className="ad-cue-toggle"
@@ -356,12 +385,25 @@ export function LoraTrainingView(props: {
               )}
             </div>
           </div>
+          {env?.packReady && !env.cudaRuntimeReady && (
+            <div className="cp-ask">
+              <span>
+                {cudaPercent != null
+                  ? cudaPercent >= 100 ? "正在校验并解压显卡运行库…" : `正在下载显卡运行库 (${cudaPercent}%)`
+                  : "训练器需要 CUDA 13 运行库才能使用显卡，本机没有找到（约 430 MB，来自 llama.cpp 官方发布）。"}
+              </span>
+              <Button size="sm" disabled={cudaPercent != null} onClick={() => void installCuda()}>
+                <Download className="size-3.5" />
+                {cudaPercent != null ? "安装中..." : "安装显卡运行库"}
+              </Button>
+            </div>
+          )}
           {!env?.packReady && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11.5px] text-amber-900">
+            <div className="cp-ask">
               <span>
                 {packDownload && ["queued", "running"].includes(packDownload.status)
                   ? `正在下载训练套件：${packDownload.downloadMessage || "准备中..."}${packDownload.downloadPercent != null ? ` (${Math.round(packDownload.downloadPercent)}%)` : ""}`
-                  : "首次训练需下载原生 CUDA 训练器 + INT8 训练底模 + 语义编码器（约 6.8 GB，支持断点续传）。"}
+                  : "首次训练需下载原生 CUDA 训练器 + INT8 训练底模 + 语义编码器（约 7.3 GB，支持断点续传）。"}
               </span>
               <Button
                 size="sm"
@@ -377,10 +419,10 @@ export function LoraTrainingView(props: {
 
         <section className="ad-music-section">
           <div className="ad-music-section-head">
-            <div><Music2 /><span>当前数据集与打标准备度</span></div>
+            <div><Music2 /><span>数据集</span></div>
             <div className="flex items-center gap-1.5">
               <Button size="sm" variant="outline" disabled={isRunning} onClick={props.onGoLabeling}>
-                <Tags className="size-3.5" /> 返回 ① 数据集与打标
+                <Tags className="size-3.5" /> 去打标
               </Button>
               <Button size="sm" variant="outline" disabled={isRunning} onClick={props.onPickDataset}>
                 <FolderOpen className="size-3.5" /> {props.datasetDir ? "更换目录" : "选择目录"}
@@ -393,7 +435,7 @@ export function LoraTrainingView(props: {
               <div className="ad-train-env-grid">
                 <div className="ad-train-env-item">
                   <span>歌曲目录</span>
-                  <strong className="truncate font-mono text-[11.5px]" title={props.datasetDir}>{props.datasetDir}</strong>
+                  <strong className="truncate font-mono text-[12px]" title={props.datasetDir}>{props.datasetDir}</strong>
                 </div>
                 <div className="ad-train-env-item">
                   <span>打标完成度</span>
@@ -409,29 +451,26 @@ export function LoraTrainingView(props: {
                 </div>
               </div>
               {styledCount === 0 && (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/75 px-3 py-2 text-[11.5px] text-amber-900">
-                  <span>尚未打标的音频无法有效训练 LoRA。请先回到「① 数据集与打标」运行自动打标或填写风格与歌词。</span>
+                <div className="cp-ask">
+                  <span>尚未打标的音频无法有效训练 LoRA。请先回到「数据集与打标」运行自动打标或填写风格与歌词。</span>
                   <Button size="sm" onClick={props.onGoLabeling}>去打标</Button>
                 </div>
               )}
               {styledCount > 0 && labeledCount < props.tracks.length && (
-                <p className="text-[11px] text-amber-700">
-                  提示：仍有 {props.tracks.length - labeledCount} 首缺少完整风格或歌词标注；建议先回 ① 补全再训练，或仅以已标注曲目继续。
+                <p className="text-[12px] text-warning">
+                  提示：仍有 {props.tracks.length - labeledCount} 首缺少完整风格或歌词标注；建议先补全再训练，或仅以已标注曲目继续。
                 </p>
               )}
             </div>
           ) : (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-[12px] text-muted-foreground">
-              <span>尚未选择并打标歌曲数据集，请先在「① 数据集与打标」中完成准备。</span>
-              <Button size="sm" variant="outline" onClick={props.onGoLabeling}>前往 ① 数据集与打标</Button>
-            </div>
+            <p className="cp-note">还没有数据集。选一个歌曲文件夹，打标后就能训练。</p>
           )}
         </section>
 
         <section className="ad-music-section">
           <div className="ad-music-section-head">
-            <div><Layers /><span>联合训练配方（AR 作曲 + NAR 音色同步训练）</span></div>
-            <span className="text-[11px] text-muted-foreground">产出标准双轨 .safetensors</span>
+            <div><Layers /><span>配方</span></div>
+            <span className="text-[12px] text-muted-foreground">产出标准双轨 .safetensors</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 max-[640px]:grid-cols-1">
@@ -445,7 +484,7 @@ export function LoraTrainingView(props: {
               />
             </label>
             <label className="ad-field">
-              <span>触发词（Trigger Word，推荐英文短词）</span>
+              <span>触发词</span>
               <Input
                 value={props.trigger}
                 disabled={isRunning}
@@ -469,6 +508,10 @@ export function LoraTrainingView(props: {
               </button>
             ))}
           </div>
+
+          <p className="text-[12px] text-muted-foreground">
+            预计保存 {checkpointCount} 个检查点，约占 {checkpointCount} GB 磁盘（含续训数据，每个约 1 GB）；训练后可在历史记录里删除。
+          </p>
 
           {recipe.preset === "custom" && (
             <div className="grid grid-cols-3 gap-2.5 border-t border-border/60 pt-2.5 max-[680px]:grid-cols-2">
@@ -545,8 +588,10 @@ export function LoraTrainingView(props: {
             </div>
             <Switch checked={unloadBeforeTrain} onCheckedChange={setUnloadBeforeTrain} aria-label="训练前卸载推理模型" />
           </div>
-
-          <div className="flex items-center justify-end gap-2 pt-1">
+        </section>
+      </div>
+        <footer className="cp-foot">
+          <p>{snap?.status === "running" ? `训练中 ${snap.currentStep}/${snap.totalSteps}` : !props.tracks.length ? "先选择歌曲文件夹" : styledCount === 0 ? "先完成打标" : `${styledCount} 首可用于训练`}</p>
             {isRunning ? (
               <Button variant="destructive" disabled={busyAction} onClick={() => void cancelTraining()}>
                 <Square className="size-3.5" /> 停止训练（保留检查点）
@@ -556,8 +601,7 @@ export function LoraTrainingView(props: {
                 <Play className="size-3.5" /> 开始联合训练 AR + NAR
               </Button>
             )}
-          </div>
-        </section>
+        </footer>
       </div>
 
       {/* 右列：实时进度 + Loss 曲线 + 检查点入库 + 历史训练 */}
@@ -598,7 +642,7 @@ export function LoraTrainingView(props: {
             <p className="text-[12px] text-secondary">{snap.subStage}</p>
           )}
           {snap?.error && (
-            <p className="rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-[11.5px] text-red-700">
+            <p className="rounded-md border border-danger-line bg-danger-soft px-2.5 py-2 text-[12px] text-destructive">
               {snap.error}
             </p>
           )}
@@ -609,14 +653,14 @@ export function LoraTrainingView(props: {
             <div className="grid gap-1.5 border-t border-border/60 pt-2.5">
               <div className="flex items-center justify-between text-[12px] font-medium text-foreground">
                 <span>本次已产出检查点（{snap.checkpoints.length}）</span>
-                <span className="text-[11px] font-normal text-muted-foreground">可直接收入 LoRA 库或挂载试听</span>
+                <span className="text-[12px] font-normal text-muted-foreground">可直接收入 LoRA 库或挂载试听</span>
               </div>
               <div className="grid gap-1.5">
                 {snap.checkpoints.map((ck) => (
                   <div key={ck.step} className="ad-train-ckpt-row">
                     <div className="min-w-0 flex-1">
                       <strong className="text-[12px]">Step {ck.step}</strong>
-                      <span className="ml-2 text-[11px] text-muted-foreground">AR + NAR 双轨 .safetensors</span>
+                      <span className="ml-2 text-[12px] text-muted-foreground">AR + NAR 双轨 .safetensors</span>
                     </div>
                     <Button
                       size="sm"
@@ -638,7 +682,7 @@ export function LoraTrainingView(props: {
           )}
 
           <details open={isRunning}>
-            <summary className="cursor-pointer text-[11.5px] text-muted-foreground">
+            <summary className="cursor-pointer text-[12px] text-muted-foreground">
               实时训练日志（{snap?.logs.length ?? 0} 行）
             </summary>
             <div className="ad-train-log tool-scroll mt-2">
@@ -672,11 +716,11 @@ export function LoraTrainingView(props: {
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <strong className="truncate text-[12.5px] text-foreground">{run.name}</strong>
+                        <strong className="truncate text-[13px] text-foreground">{run.name}</strong>
                         {run.trigger && <span className="ad-chip">触发词: {run.trigger}</span>}
                         <span className="ad-chip">{run.checkpoints.length} 个检查点</span>
                       </div>
-                      <p className="mt-0.5 truncate text-[11px] text-muted-foreground" title={run.datasetDir}>
+                      <p className="mt-0.5 truncate text-[12px] text-muted-foreground" title={run.datasetDir}>
                         {run.datasetDir || run.runDir}
                       </p>
                     </div>

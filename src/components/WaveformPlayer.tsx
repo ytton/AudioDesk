@@ -1,179 +1,113 @@
-import { emit } from "@tauri-apps/api/event";
 import { Pause, Play } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { claimAudio, releaseAudio } from "@/lib/audioPlayback";
-import { sampleWaveform } from "@/lib/audioWaveform";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { WaveCanvas } from "@/components/WaveCanvas";
+import type { Tone } from "@/lib/kinds";
+import { player, usePlayer, type PlayerTrack } from "@/lib/player";
 import { formatDuration } from "@/lib/utils";
+import { cachedWave, loadWave, type WaveData } from "@/lib/waveCache";
 
-const WAVE_BARS = 80;
+const FLAT: WaveData = { bars: Array.from({ length: 64 }, () => 0.12), duration: 0 };
 
+function nameFromSrc(src: string) {
+  try {
+    return decodeURIComponent(src).split(/[\\/]/).pop() || "音频";
+  } catch {
+    return "音频";
+  }
+}
+
+/** 进入视口才去解码波形；长历史列表不会一打开就解几十段音频。 */
+export function useWave(src: string | undefined, target: React.RefObject<HTMLElement | null>) {
+  const [wave, setWave] = useState<WaveData | undefined>(() => (src ? cachedWave(src) : undefined));
+  useEffect(() => {
+    if (!src) return;
+    const hit = cachedWave(src);
+    setWave(hit);
+    const node = target.current;
+    if (hit || !node) return;
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      observer.disconnect();
+      void loadWave(src).then(
+        (data) => active && setWave(data),
+        () => active && setWave(FLAT),
+      );
+    }, { rootMargin: "120px" });
+    observer.observe(node);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [src, target]);
+  return wave;
+}
+
+/**
+ * 波形播放条：全局播放器的一个视图。
+ * 自己不持有 <audio>，所以卸载（切页、折叠列表）不会打断正在播的声音。
+ */
 export function WaveformPlayer(props: {
   src?: string;
+  /** 显示在波形上方，同时作为底部走带条的曲名 */
   title?: string;
+  /** 不想在卡片里重复显示标题时，只给走带条用 */
+  trackTitle?: string;
+  kind?: PlayerTrack["kind"];
+  path?: string;
   compact?: boolean;
-  accent?: string;
+  tone?: Tone;
   className?: string;
 }) {
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const dragRef = useRef(false);
-  const [playing, setPlaying] = useState(false);
-  const [position, setPosition] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [bars, setBars] = useState<number[]>([]);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { src } = props;
+  const wave = useWave(src, rootRef);
+  const current = usePlayer((state) => state.track?.src === src);
+  const playing = usePlayer((state) => state.playing && state.track?.src === src);
+  // 非当前音轨固定返回 0，这样播放时只有正在播的那一条会逐帧重渲染
+  const position = usePlayer((state) => (state.track?.src === src ? state.position : 0));
+  const liveDuration = usePlayer((state) => (state.track?.src === src ? state.duration : 0));
+  const duration = liveDuration || wave?.duration || 0;
+  const tone = props.tone ?? "music";
 
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const stop = () => {
-      if (!audio.paused) audio.pause();
-    };
-    const onTime = () => setPosition(audio.currentTime);
-    const onMetadata = () => setDuration(Number.isFinite(audio.duration) ? audio.duration : 0);
-    const onEnded = () => {
-      releaseAudio(stop);
-      setPlaying(false);
-    };
-    const onPause = () => {
-      releaseAudio(stop);
-      setPlaying(false);
-    };
-    const onPlay = () => {
-      claimAudio(stop);
-      setPlaying(true);
-      void emit("audio-stop-others", { source: "main" }).catch(() => undefined);
-    };
-    audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("loadedmetadata", onMetadata);
-    audio.addEventListener("durationchange", onMetadata);
-    audio.addEventListener("ended", onEnded);
-    audio.addEventListener("pause", onPause);
-    audio.addEventListener("play", onPlay);
-    return () => {
-      audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("loadedmetadata", onMetadata);
-      audio.removeEventListener("durationchange", onMetadata);
-      audio.removeEventListener("ended", onEnded);
-      audio.removeEventListener("pause", onPause);
-      audio.removeEventListener("play", onPlay);
-      releaseAudio(stop);
-    };
-  }, [props.src]);
+  const track = useMemo<PlayerTrack | null>(
+    () => (src ? { src, title: props.trackTitle || props.title || nameFromSrc(src), kind: props.kind, path: props.path } : null),
+    [src, props.trackTitle, props.title, props.kind, props.path],
+  );
 
-  useEffect(() => {
-    if (!props.src) return;
-    let cancelled = false;
-    setBars([]);
-    void (async () => {
-      const response = await fetch(props.src!);
-      if (!response.ok) throw new Error(`waveform request failed: ${response.status}`);
-      const context = new AudioContext();
-      try {
-        const buffer = await context.decodeAudioData(await response.arrayBuffer());
-        if (!cancelled) setBars(sampleWaveform(buffer.getChannelData(0), WAVE_BARS));
-      } finally {
-        await context.close().catch(() => undefined);
-      }
-    })().catch(() => {
-      if (!cancelled) setBars(Array.from({ length: WAVE_BARS }, () => 0.12));
-    });
-    return () => { cancelled = true; };
-  }, [props.src]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const draw = () => {
-      const ratio = window.devicePixelRatio || 1;
-      const width = Math.max(1, canvas.clientWidth);
-      const height = Math.max(1, canvas.clientHeight);
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-      const context = canvas.getContext("2d");
-      if (!context) return;
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.clearRect(0, 0, width, height);
-      const values = bars.length ? bars : Array.from({ length: WAVE_BARS }, (_, index) => 0.12 + ((index * 13) % 5) * 0.025);
-      const gap = props.compact ? 1 : 1.5;
-      const barWidth = Math.max(1, (width - gap * (values.length - 1)) / values.length);
-      const progress = duration > 0 ? position / duration : 0;
-      values.forEach((level, index) => {
-        const barHeight = Math.max(2, level * height * 0.88);
-        context.fillStyle = (index + 0.5) / values.length <= progress ? (props.accent || "#ef3f8f") : "#d2d5da";
-        context.beginPath();
-        context.roundRect(index * (barWidth + gap), (height - barHeight) / 2, barWidth, barHeight, Math.min(1.5, barWidth / 2));
-        context.fill();
-      });
-    };
-    draw();
-    const observer = new ResizeObserver(draw);
-    observer.observe(canvas);
-    return () => observer.disconnect();
-  }, [bars, duration, position, props.compact, props.accent]);
-
-  const seek = useCallback((clientX: number) => {
-    const canvas = canvasRef.current;
-    const audio = audioRef.current;
-    if (!canvas || !audio || duration <= 0) return;
-    const rect = canvas.getBoundingClientRect();
-    const fraction = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    audio.currentTime = duration * fraction;
-    setPosition(audio.currentTime);
-  }, [duration]);
-
-  const toggle = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (audio.paused) void audio.play();
-    else audio.pause();
-  }, []);
-
-  if (!props.src) return <p className="text-[12px] text-muted-foreground">暂无可播放音频</p>;
+  if (!track) return <p className="text-[12px] text-muted-foreground">暂无可播放音频</p>;
 
   return (
-    <div className={`ad-wave-player${props.compact ? " is-compact" : ""}${props.className ? ` ${props.className}` : ""}`}>
-      <audio ref={audioRef} src={props.src} preload="metadata" />
-      <button type="button" className="ad-wave-play" aria-label={playing ? "暂停" : "播放"} title={playing ? "暂停" : "播放"} onClick={toggle}>
+    <div
+      ref={rootRef}
+      data-track-path={props.path}
+      className={`ad-wave-player${props.compact ? " is-compact" : ""}${current ? " is-current" : ""}${props.className ? ` ${props.className}` : ""}`}
+      style={{ "--tone": `var(--${tone})` } as React.CSSProperties}
+    >
+      <button
+        type="button"
+        className="ad-wave-play"
+        aria-label={playing ? "暂停" : "播放"}
+        title={playing ? "暂停" : "播放"}
+        onClick={() => player.toggle(track)}
+      >
         {playing ? <Pause /> : <Play />}
       </button>
       <div className="ad-wave-main">
         {props.title && <strong className="ad-wave-title" title={props.title}>{props.title}</strong>}
-        <canvas
-          ref={canvasRef}
-          className="ad-wave-canvas"
-          role="slider"
-          tabIndex={0}
-          aria-label="播放进度"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(duration)}
-          aria-valuenow={Math.round(position)}
-          onPointerDown={(event) => {
-            dragRef.current = true;
-            event.currentTarget.setPointerCapture(event.pointerId);
-            seek(event.clientX);
-          }}
-          onPointerMove={(event) => { if (dragRef.current) seek(event.clientX); }}
-          onPointerUp={(event) => {
-            dragRef.current = false;
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }}
-          onPointerCancel={() => { dragRef.current = false; }}
-          onKeyDown={(event) => {
-            const audio = audioRef.current;
-            if (!audio) return;
-            if (event.key === " " || event.code === "Space") {
-              event.preventDefault();
-              toggle();
-            } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-              event.preventDefault();
-              const direction = event.key === "ArrowLeft" ? -1 : 1;
-              audio.currentTime = Math.max(0, Math.min(duration, audio.currentTime + direction * 5));
-              setPosition(audio.currentTime);
-            }
-          }}
+        <WaveCanvas
+          bars={wave?.bars ?? []}
+          progress={duration > 0 ? position / duration : 0}
+          tone={tone}
+          duration={duration}
+          position={position}
+          onSeek={(seconds) => (current ? player.seek(seconds) : player.play(track, seconds))}
+          onToggle={() => player.toggle(track)}
         />
       </div>
-      <span className="ad-wave-time">{formatDuration(position * 1000)} / {formatDuration(duration * 1000)}</span>
+      <span className="ad-wave-time">
+        {current ? `${formatDuration(position * 1000)} / ` : ""}{duration ? formatDuration(duration * 1000) : "–:––"}
+      </span>
     </div>
   );
 }

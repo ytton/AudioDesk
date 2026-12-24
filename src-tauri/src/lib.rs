@@ -80,8 +80,24 @@ fn open_lora_dir(state: State<AppState>) -> CmdResult<String> {
 
 #[tauri::command]
 fn lora_train_env_status(state: State<AppState>) -> lora_train::LoraTrainEnvStatus {
-    let root = current_settings(&state).paths.models_root;
-    lora_train::env_status(&root)
+    let settings = current_settings(&state);
+    lora_train::env_status(&settings.paths.models_root, &lora_cuda_hints(&settings))
+}
+
+/// 已安装的引擎与内置本地模型都可能自带 CUDA 运行库，训练器可以直接借用。
+fn lora_cuda_hints(settings: &Settings) -> Vec<std::path::PathBuf> {
+    let mut dirs = vec![
+        std::path::PathBuf::from(&settings.engine.active_version_dir),
+        local_llm::runtime_dir(settings),
+    ];
+    dirs.extend(engine::discover_installs(&settings.engine.install_root).into_iter().map(|p| p.path.into()));
+    dirs
+}
+
+#[tauri::command]
+async fn lora_train_install_cuda(app: AppHandle, state: State<'_, AppState>) -> CmdResult<String> {
+    let settings = current_settings(&state);
+    lora_train::install_cuda_runtime(app, &settings.paths.models_root, settings.prefer_china_mirror).await
 }
 
 #[tauri::command]
@@ -120,8 +136,9 @@ fn lora_train_start(
     state: State<AppState>,
     request: lora_train::LoraTrainRequest,
 ) -> CmdResult<lora_train::LoraTrainSnapshot> {
-    let root = current_settings(&state).paths.models_root;
-    state.lora_train.start(app, root, request)
+    let settings = current_settings(&state);
+    let hints = lora_cuda_hints(&settings);
+    state.lora_train.start(app, settings.paths.models_root, &hints, request)
 }
 
 #[tauri::command]
@@ -358,6 +375,15 @@ fn probe_engine(dir: String) -> CmdResult<engine::EngineProbe> {
     engine::probe_install(&dir)
 }
 
+/// 当前引擎自带的模型配置；没装引擎时为空
+#[tauri::command]
+async fn read_engine_model_specs(state: State<'_, AppState>) -> CmdResult<Vec<serde_json::Value>> {
+    let dir = current_settings(&state).engine.active_version_dir;
+    tauri::async_runtime::spawn_blocking(move || engine::read_model_specs(std::path::Path::new(&dir)))
+        .await
+        .map_err(|err| CommandError::fault("join", format!("读取引擎模型配置时异常退出：{err}"), "read_engine_model_specs"))
+}
+
 #[tauri::command]
 fn list_local_engines(state: State<AppState>) -> Vec<engine::EngineProbe> {
     let root = current_settings(&state).engine.install_root;
@@ -454,6 +480,9 @@ async fn activate_engine(
     {
         let mut trial = previous.clone();
         adopt_voice_dir(&mut trial, &probe.path);
+        if service::backend_outdated(&trial.engine.backend, &previous_dir, &probe.path) {
+            trial.engine.backend = "auto".into();
+        }
         *state.settings.lock().unwrap() = trial;
     }
     *state.probe.lock().unwrap() = Some(probe.clone());
@@ -1193,7 +1222,7 @@ fn encode_query_value(value: &str) -> String {
 }
 
 #[tauri::command]
-async fn open_music_player(app: AppHandle, task_id: String, title: Option<String>) -> CmdResult<()> {
+async fn open_music_player(app: AppHandle, task_id: String, title: Option<String>, dark: Option<bool>) -> CmdResult<()> {
     let clean_title = title
         .as_deref()
         .map(str::trim)
@@ -1210,6 +1239,8 @@ async fn open_music_player(app: AppHandle, task_id: String, title: Option<String
         return Ok(());
     }
 
+    // 与 tokens.css 的 --canvas 一致，避免首帧之前闪一下别的颜色
+    let background = if dark.unwrap_or(false) { Color(12, 14, 17, 255) } else { Color(233, 235, 238, 255) };
     let url = format!("index.html?window=music-player&taskId={}", encode_query_value(&task_id));
     WebviewWindowBuilder::new(&app, "music-player", WebviewUrl::App(url.into()))
         .title(&clean_title)
@@ -1218,7 +1249,7 @@ async fn open_music_player(app: AppHandle, task_id: String, title: Option<String
         .resizable(true)
         .maximizable(true)
         .decorations(false)
-        .background_color(Color(16, 21, 34, 255))
+        .background_color(background)
         .center()
         .build()
         .map_err(|err| {
@@ -1398,6 +1429,7 @@ pub fn run() {
             list_engine_releases,
             recommend_engine_asset,
             probe_engine,
+            read_engine_model_specs,
             list_local_engines,
             delete_engine,
             attach_engine,
@@ -1437,6 +1469,7 @@ pub fn run() {
             delete_lora,
             open_lora_dir,
             lora_train_env_status,
+            lora_train_install_cuda,
             lora_train_scan_dataset,
             lora_train_save_sidecar,
             lora_train_start,
@@ -1543,6 +1576,10 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // 声音在主窗口里，播放器窗口关掉后只需停止给它广播状态
+            if matches!(event, WindowEvent::Destroyed) && window.label() == "music-player" {
+                let _ = window.app_handle().emit("music-player-closed", ());
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 // 只有主窗口按设置隐藏到托盘；独立音乐播放器等子窗口直接关闭销毁
                 if window.label() != "main" {

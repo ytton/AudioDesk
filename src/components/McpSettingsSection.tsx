@@ -131,8 +131,8 @@ export function McpSettingsSection(props: { value: McpSettings; onChange: (mcp: 
             {copied ? "已复制" : "复制"}
           </Button>
         </div>
-        <pre className="mt-1.5 overflow-x-auto whitespace-pre pb-1 font-mono text-[11px] leading-relaxed text-muted-foreground select-text">{agentConfig}</pre>
-        <p className="mt-1.5 break-all text-[11px] text-muted-foreground">
+        <pre className="mt-1.5 overflow-x-auto whitespace-pre pb-1 font-mono text-[12px] leading-relaxed text-muted-foreground select-text">{agentConfig}</pre>
+        <p className="mt-1.5 break-all text-[12px] text-muted-foreground">
           Claude Code 可用：<code className="font-mono select-text">claude mcp add --transport http audiodesk {url}{lan ? ` --header "Authorization: Bearer ${mcp.accessToken || "<访问密钥>"}"` : ""}</code>
         </p>
       </div>

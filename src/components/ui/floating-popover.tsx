@@ -18,6 +18,8 @@ export function FloatingPopover(props: {
   width?: number;
   /** 与锚点的间距 */
   gap?: number;
+  /** 最大高度，默认 460；空间不够时会更矮 */
+  maxHeight?: number;
   className?: string;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -47,7 +49,7 @@ export function FloatingPopover(props: {
       const spaceBelow = vh - rect.bottom - gap - margin;
       const spaceAbove = rect.top - gap - margin;
       const up = spaceBelow < 220 && spaceAbove > spaceBelow;
-      const maxHeight = Math.max(180, Math.min(up ? spaceAbove : spaceBelow, 460));
+      const maxHeight = Math.max(180, Math.min(up ? spaceAbove : spaceBelow, props.maxHeight ?? 460));
 
       setStyle(
         up
@@ -64,7 +66,7 @@ export function FloatingPopover(props: {
       window.removeEventListener("scroll", place, true);
       window.removeEventListener("resize", place);
     };
-  }, [props.open, props.anchor, props.width, props.gap]);
+  }, [props.open, props.anchor, props.width, props.gap, props.maxHeight]);
 
   useEffect(() => {
     if (!props.open) return;
@@ -75,8 +77,20 @@ export function FloatingPopover(props: {
       if (props.anchor?.contains(target)) return;
       props.onClose();
     };
+    // 捕获阶段拦下 Esc：浮层开在对话框里时，第一下只关浮层
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (panelRef.current?.contains(document.activeElement)) props.anchor?.focus();
+      props.onClose();
+    };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown, true);
+    };
   }, [props.open, props.anchor, props.onClose]);
 
   if (!props.open || !style) return null;
@@ -85,7 +99,7 @@ export function FloatingPopover(props: {
       ref={panelRef}
       style={{ ...style, zIndex: 200 }}
       className={cn(
-        "flex flex-col overflow-hidden rounded-[12px] border border-border bg-card text-foreground shadow-[0_12px_32px_rgba(16,24,40,0.16)]",
+        "flex flex-col overflow-hidden rounded-[12px] border border-border bg-raised text-foreground shadow-lg",
         props.className,
       )}
     >

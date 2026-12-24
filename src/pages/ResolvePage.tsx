@@ -4,8 +4,6 @@ import {
   Clapperboard,
   Clock3,
   FileAudio,
-  Info,
-  ListChecks,
   Loader2,
   Music4,
   PlugZap,
@@ -15,8 +13,9 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ModelPickerSelect, type ModelPickerOption } from "@/components/ModelPickerSelect";
-import { Player } from "@/components/Player";
+import { WaveformPlayer } from "@/components/WaveformPlayer";
 import { TaskResultsPanel } from "@/components/TaskResultsPanel";
+import { ComposeBlock } from "@/components/Compose";
 import { Button } from "@/components/ui/button";
 import { usePersistedDraft } from "@/lib/drafts";
 import { bundledPackageSize, recommendedPackage } from "@/lib/catalog";
@@ -97,7 +96,7 @@ function Meta(props: { icon: LucideIcon; children: string; title?: string }) {
   const Icon = props.icon;
   return (
     <span
-      className="inline-flex min-w-0 max-w-[220px] items-center gap-1.5 rounded-[6px] bg-muted px-1.5 py-[3px] text-[11px] leading-none text-secondary"
+      className="inline-flex min-w-0 max-w-[220px] items-center gap-1.5 rounded-[6px] bg-muted px-1.5 py-[3px] text-[12px] leading-none text-secondary"
       title={props.title ?? props.children}
     >
       <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -282,9 +281,6 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
     );
   }
 
-  const asrReady_ = !!asrSel.pkg && asrInstalled.has(asrSel.pkg.id);
-  const sepReady_ = !!sepSel.pkg && sepInstalled.has(sepSel.pkg.id);
-  const missingModels = [!asrReady_ ? "字幕" : "", !sepReady_ ? "分离" : ""].filter(Boolean);
 
   const fps = info?.fps || 25;
   const tracks = (info?.audioTracks ?? []).filter((track) => track.clips.length > 0);
@@ -298,9 +294,9 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
   if (conn === "offline" && !everConnected) {
     return (
       <div className="grid min-h-0 flex-1 place-items-center">
-        <div className="grid w-full max-w-[460px] gap-5 rounded-[16px] border border-border bg-card px-8 py-7 shadow-[0_1px_2px_rgba(16,24,40,0.04),0_12px_32px_rgba(16,24,40,0.06)]">
+        <div className="grid w-full max-w-[460px] gap-5 rounded-[16px] border border-border bg-card px-8 py-7 shadow-md">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 shrink-0 place-items-center rounded-[12px] bg-gradient-to-br from-[#2f74f0] to-[#1b5ed4] text-white shadow-[0_4px_12px_rgba(36,107,233,0.28)]">
+            <span className="grid size-11 shrink-0 place-items-center rounded-[12px] bg-accent text-primary">
               <Clapperboard className="size-5" aria-hidden="true" />
             </span>
             <div className="grid gap-1">
@@ -310,20 +306,20 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
           </div>
           <ol className="grid gap-2.5">
             <li className="flex gap-2.5">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">1</span>
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[12px] font-semibold text-accent-foreground">1</span>
               <p className="text-[12px] leading-relaxed text-secondary">
                 点击下方按钮安装桥接脚本，脚本会复制到达芬奇的脚本目录并打开所在文件夹。
               </p>
             </li>
             <li className="flex gap-2.5">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[11px] font-semibold text-accent-foreground">2</span>
+              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-accent text-[12px] font-semibold text-accent-foreground">2</span>
               <p className="text-[12px] leading-relaxed text-secondary">
                 在达芬奇菜单 Workspace → Scripts → Comp 中运行一次 AudioDesk Bridge（每次启动达芬奇后运行一次，脚本常驻后台）。
               </p>
             </li>
           </ol>
           <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
-            <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <span className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
               <PlugZap className="size-3.5 shrink-0" aria-hidden="true" />
               正在等待达芬奇连接…
             </span>
@@ -338,18 +334,18 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
 
   return (
     <div className="ad-work">
-      <section className="ad-panel ad-input-panel">
+      <section className="cp-sheet">
         {/* ── 连接状态条 ── */}
-        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5">
+        <div className="cp-bar pl-[22px]">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
             <span className="flex min-w-0 items-center gap-2">
               <span
                 className={`size-2 shrink-0 rounded-full ${
                   conn === "online"
-                    ? "bg-success shadow-[0_0_0_3px_rgba(23,163,110,0.15)]"
+                    ? "bg-success shadow-[0_0_0_3px_var(--color-success-soft)]"
                     : conn === "checking"
-                      ? "animate-pulse bg-[#8a94a2]"
-                      : "bg-warning shadow-[0_0_0_3px_rgba(237,153,45,0.15)]"
+                      ? "animate-pulse bg-muted-foreground"
+                      : "bg-warning shadow-[0_0_0_3px_var(--color-warning-soft)]"
                 }`}
                 aria-hidden="true"
               />
@@ -368,7 +364,6 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
                 {info.projectName && <Meta icon={Clapperboard}>{info.projectName}</Meta>}
                 <Meta icon={AudioLines}>{info.name ?? "当前时间线"}</Meta>
                 <Meta icon={Clock3}>{`${fps} fps`}</Meta>
-                <Meta icon={ListChecks}>{`${clipCount} 个片段`}</Meta>
               </>
             )}
           </div>
@@ -385,14 +380,11 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
           </div>
         </div>
 
-        {/* ── 模型工具行：容器够宽时左右并排，窄时上下两行 ── */}
-        <div className="@container shrink-0 border-b border-border bg-result px-4 py-3">
-          <div className="grid gap-x-3 gap-y-2.5 @[560px]:grid-cols-2">
-            <label className="grid min-w-0 gap-1.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground">
-                <Subtitles className="size-3.5 shrink-0" aria-hidden="true" />
-                字幕模型
-              </span>
+        <div className="cp-body tool-scroll">
+        <ComposeBlock>
+          <div className="cp-pair">
+            <label className="ad-field">
+              <span>字幕模型</span>
               <ModelPickerSelect
                 value={draft.data.asr.packageId}
                 options={modelPickerOptions(asrModels, asrInstalled)}
@@ -400,11 +392,8 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
                 placeholder="选择转录模型"
               />
             </label>
-            <label className="grid min-w-0 gap-1.5">
-              <span className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground">
-                <AudioWaveform className="size-3.5 shrink-0" aria-hidden="true" />
-                分离模型
-              </span>
+            <label className="ad-field">
+              <span>分离模型</span>
               <ModelPickerSelect
                 value={draft.data.sep.packageId}
                 options={modelPickerOptions(sepModels, sepInstalled)}
@@ -412,23 +401,11 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
                 placeholder="选择人声分离模型"
               />
             </label>
-            {missingModels.length > 0 && (
-              <p className="flex items-start gap-1.5 rounded-[8px] border border-warning/25 bg-warning/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-warning @[560px]:col-span-2">
-                <PlugZap className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-                <span>{missingModels.join(" / ")}模型尚未选择或未安装，点击对应操作按钮时会提示下载。</span>
-              </p>
-            )}
-            {!aiReady && (
-              <p className="flex items-start gap-1.5 rounded-[8px] border border-warning/25 bg-warning/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-warning @[560px]:col-span-2">
-                <PlugZap className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-                <span>「音乐分析」需要大模型：可在 设置 → AI 助手 一键下载免费内置本地模型，或填写外部 API。</span>
-              </p>
-            )}
           </div>
-        </div>
+          {!aiReady && <p className="cp-note"><span className="!whitespace-normal">「音乐分析」还需要大模型，在 设置 → AI 助手 里可一键安装本地模型。</span></p>}
+        </ComposeBlock>
 
         {/* ── 时间线片段 ── */}
-        <div className="ad-form tool-scroll">
           {conn !== "online" ? (
             <p className="py-10 text-center text-[12px] text-muted-foreground">
               {everConnected ? "连接中断，正在重试…（时间线内容暂不可用）" : "正在检测达芬奇连接…"}
@@ -444,76 +421,31 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
           ) : (
             <>
               {tracks.map((track) => (
-                <section key={track.index} className="grid gap-2">
-                  <div className="flex items-center gap-2 px-0.5">
-                    <AudioLines className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="text-[12px] font-semibold tracking-wide text-secondary">{track.name}</span>
-                    <span className="rounded-full bg-muted px-1.5 py-px text-[11px] tabular-nums leading-[15px] text-muted-foreground">
-                      {track.clips.length}
-                    </span>
-                  </div>
-                  <div className="grid gap-2">
+                <ComposeBlock key={track.index} className="!gap-1" title={track.name} note={`${track.clips.length} 段`}>
+                  <div>
                     {track.clips.map((clip, index) => {
                       const hasFile = !!clip.path;
                       const duration = Math.max(0, clip.clipEnd - clip.start) / fps;
                       return (
-                        <article
-                          key={`${clip.name}-${index}`}
-                          className="flex items-center gap-3 rounded-[10px] border border-border/80 bg-card py-2.5 pl-3 pr-2.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-[border-color,box-shadow] hover:border-[#d3dbe6] hover:shadow-[0_4px_14px_rgba(16,24,40,0.07)]"
-                        >
-                          <span className="grid size-9 shrink-0 place-items-center rounded-[9px] bg-accent text-primary">
-                            <FileAudio className="size-4" aria-hidden="true" />
-                          </span>
-                          <div className="grid min-w-0 flex-1 gap-[3px]">
-                            <p className="truncate text-[13px] font-medium leading-snug" title={clip.name}>
-                              {clip.name}
-                            </p>
-                            <p
-                              className={`truncate text-[11px] leading-snug ${hasFile ? "text-muted-foreground" : "text-warning"}`}
-                              title={clip.path}
-                            >
-                              {hasFile ? clip.path : "无源文件（生成的音频）"}
-                            </p>
-                            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-snug tabular-nums text-muted-foreground/80">
-                              <Clock3 className="size-3 shrink-0" aria-hidden="true" />
-                              <span className="whitespace-nowrap">
-                                {timecode(clip.start, fps)} – {timecode(clip.clipEnd, fps)}
-                              </span>
-                              <span className="whitespace-nowrap">时长 {duration.toFixed(2)}s</span>
-                            </p>
-                          </div>
-                          {/* 按钮竖排：文字区留足宽度，窄窗口也不会把标题挤成两行 */}
-                          <div className="flex w-[104px] shrink-0 flex-col gap-1.5">
-                            <Button size="sm" className="w-full justify-center" disabled={!hasFile} onClick={() => makeSubtitle(clip)}>
-                              <Subtitles aria-hidden="true" />
-                              生成字幕
-                            </Button>
-                            <Button size="sm" variant="outline" className="w-full justify-center" disabled={!hasFile} onClick={() => separateVocals(clip, track.index)}>
-                              <AudioWaveform aria-hidden="true" />
-                              分离人声
-                            </Button>
-                            <Button size="sm" variant="ghost" className="w-full justify-center" disabled={!hasFile} onClick={() => analyzeMusic(clip)}>
-                              <Music4 aria-hidden="true" />
-                              音乐分析
-                            </Button>
+                        <article key={`${clip.name}-${index}`} className="cp-clip">
+                          <p title={clip.name}>{clip.name}</p>
+                          <time>{duration.toFixed(2)} 秒</time>
+                          <p title={clip.path}>{hasFile ? clip.path : "没有源文件，不能处理"}</p>
+                          <time>{timecode(clip.start, fps)} – {timecode(clip.clipEnd, fps)}</time>
+                          <div className="cp-tools">
+                            <button type="button" className="sd-tool" disabled={!hasFile} onClick={() => makeSubtitle(clip)}><Subtitles />生成字幕</button>
+                            <button type="button" className="sd-tool" disabled={!hasFile} onClick={() => separateVocals(clip, track.index)}><AudioWaveform />分离人声</button>
+                            <button type="button" className="sd-tool" disabled={!hasFile} onClick={() => analyzeMusic(clip)}><Music4 />音乐分析</button>
                           </div>
                         </article>
                       );
                     })}
                   </div>
-                </section>
+                </ComposeBlock>
               ))}
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border pt-2.5 text-[11px] leading-relaxed text-muted-foreground/80">
-                <span className="flex items-center gap-1.5">
-                  <Info className="size-3 shrink-0" aria-hidden="true" />
-                  字幕按片段在时间线上的位置自动对位并导入字幕轨；分离后人声留在原片段位置，伴奏落到下方新建的音频轨；音乐分析先用本地分离/转写模型提取人声与歌词，再由大模型判断前奏/主歌/副歌/间奏/桥段/尾奏，并把 loop 段打成紫色标记。
-                </span>
-                {clipCount > 0 && (
-                  <span className="tabular-nums">
-                    共 {clipCount} 个片段 · 总时长 {totalSeconds.toFixed(1)}s
-                  </span>
-                )}
-              </div>
+              <p className="border-t border-border py-4 text-[12px] leading-relaxed text-muted-foreground">
+                共 {clipCount} 个片段，{totalSeconds.toFixed(1)} 秒。字幕自动对位并导入字幕轨；分离后人声留在原位，伴奏放到下方新建的音频轨；音乐分析会判断段落，并把可循环的段打成紫色标记。
+              </p>
             </>
           )}
         </div>
@@ -537,7 +469,7 @@ function DavinciResult({ task }: { task: AppTask }) {
         <p className="min-w-0 break-words text-[12px] leading-snug text-secondary">{task.textResult}</p>
       )}
       {task.detail && task.detail.length > 0 && (
-        <ul className="grid gap-0.5 border-t border-border/70 pt-1.5 text-[11.5px] leading-snug tabular-nums text-muted-foreground">
+        <ul className="grid gap-0.5 border-t border-border/70 pt-1.5 text-[12px] leading-snug tabular-nums text-muted-foreground">
           {task.detail.map((line, index) => (
             <li key={index} className="truncate" title={line}>{line}</li>
           ))}
@@ -545,7 +477,7 @@ function DavinciResult({ task }: { task: AppTask }) {
       )}
       {(task.audioUrl || task.resultDir) && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          {task.audioUrl && <Player src={task.audioUrl} compact />}
+          {task.audioUrl && <WaveformPlayer src={task.audioUrl} trackTitle={task.title} kind="davinci" path={task.resultPath} tone="davinci" compact />}
           {task.resultDir && (
             <button
               type="button"

@@ -109,7 +109,7 @@ export function VoiceCardEditor(props: {
               />
             </label>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-[12px] text-muted-foreground">
                 {take.promptText.trim() ? (take.transcribed ? "由转录填入，请校对" : "已填写") : "未填写，无法落库"}
               </span>
               <Button
@@ -141,7 +141,7 @@ export function VoiceCardEditor(props: {
         }}
       >
         <Plus className="size-3.5" /> 再加一段语气
-        <span className="text-[11px] text-muted-foreground">（{props.takes.length}/{MAX_CARD_TAKES}）</span>
+        <span className="text-[12px] text-muted-foreground">（{props.takes.length}/{MAX_CARD_TAKES}）</span>
       </button>
     </div>
   );

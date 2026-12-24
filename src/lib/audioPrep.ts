@@ -1,5 +1,5 @@
 import { AppError, native } from "./native";
-import { bytesToBase64, encodePcm16Wav, resampleLinear } from "./record";
+import { bytesToBase64, encodePcm16Wav, encodePcm16WavChannels, resampleLinear } from "./record";
 
 export const AUDIO_EXTS = ["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "wma", "mp4", "mov"];
 
@@ -71,20 +71,61 @@ export function expectedSampleRate(err: unknown): number | null {
   return Number.isFinite(rate) && rate >= 8000 && rate <= 192000 ? rate : null;
 }
 
-/** 先用原采样率跑；只有引擎明确说采样率不对时，才按它要求的值转码重试。 */
+/** 分离类接口只收 WAV，FLAC / MP3 会被回「input is FLAC, not WAV; … -ar 44100 …」，报错里带着建议采样率。 */
+export function needsWavConversion(err: unknown): { rate: number | null } | null {
+  const text = err instanceof Error ? `${err.message} ${JSON.stringify((err as { payload?: unknown }).payload ?? "")}` : String(err);
+  if (!/\bnot (?:a )?WAV\b/i.test(text)) return null;
+  const rate = Number(/-ar\s+(\d+)/.exec(text)?.[1] ?? 0);
+  return { rate: rate >= 8000 && rate <= 192000 ? rate : null };
+}
+
+/** 转成引擎能读的 WAV，保留左右声道；重采样由解码器完成。 */
+async function convertToWav(file: string, pending: string, rate: number | null): Promise<string> {
+  const b64 = await native.readMediaBase64(file);
+  if (!b64) {
+    throw new AppError({ category: "operational", code: "input", message: "源文件过大或无法读取，请先转换为 WAV 后重试", operation: "convertToWav" });
+  }
+  const context = new AudioContext(rate ? { sampleRate: rate } : undefined);
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const audio = await context.decodeAudioData(bytes.buffer);
+    const channels = Array.from({ length: Math.min(2, audio.numberOfChannels) }, (_, c) => audio.getChannelData(c));
+    const dest = `${pending}\\source_${audio.sampleRate}.wav`;
+    await native.writeBytes(dest, bytesToBase64(encodePcm16WavChannels(channels, audio.sampleRate)));
+    return dest;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError({
+      category: "operational",
+      code: "input",
+      message: `无法解码源音频：${err instanceof Error ? err.message : String(err)}`,
+      operation: "convertToWav",
+    });
+  } finally {
+    if (context.state !== "closed") void context.close();
+  }
+}
+
+/** 先用原文件跑；引擎明确说格式或采样率不对时，才转码重试（两种问题可能先后出现）。 */
 export async function withSampleRateRetry<T>(
   file: string,
   pending: string,
   audioPath: string,
   run: (audioPath: string) => Promise<T>,
 ): Promise<T> {
-  try {
-    return await run(audioPath);
-  } catch (err) {
-    const want = expectedSampleRate(err);
-    if (!want) throw err;
-    const retry = await ensureMonoWav(file, pending, want);
-    if (retry === audioPath) throw err;
-    return run(retry);
+  let current = audioPath;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await run(current);
+    } catch (err) {
+      const want = expectedSampleRate(err);
+      const format = want ? null : needsWavConversion(err);
+      if (attempt >= 2 || (!want && !format)) throw err;
+      const next = await convertToWav(file, pending, want ?? format?.rate ?? null);
+      if (next === current) throw err;
+      current = next;
+    }
   }
 }

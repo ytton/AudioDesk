@@ -23,7 +23,10 @@ export default defineConfig(({ mode }) => ({
       ? { protocol: "ws", host, port: 1421 }
       : undefined,
     watch: {
-      ignored: ["**/src-tauri/**", "**/workspace/**"],
+      // logs / artifacts 里有浏览器 profile 和构建产物，监听它们只会拖慢热更新
+      ignored: ["**/src-tauri/**", "**/workspace/**", "**/logs/**", "**/artifacts/**", "**/dist/**"],
+      // 项目放在网络共享盘时原生 fs.watch 会抛 UNKNOWN，用 `npm run dev:share` 改成轮询
+      ...(mode === "share" ? { usePolling: true, interval: 700, binaryInterval: 3000 } : {}),
     },
   },
 }));

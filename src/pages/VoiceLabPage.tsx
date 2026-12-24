@@ -16,6 +16,7 @@ import { ModelPickerSelect, type ModelPickerOption } from "@/components/ModelPic
 import { ToneTrack } from "@/components/ToneTrack";
 import { VoiceCardPreview } from "@/components/VoiceCardPreview";
 import { WaveformPlayer } from "@/components/WaveformPlayer";
+import { ComposeTabs, ComposeTitle } from "@/components/Compose";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
@@ -479,43 +480,17 @@ export function VoiceLabPage(props: {
       {draft.error && <p role="status" className="mb-2 text-[12px] text-warning">{draft.error}</p>}
 
       <div className="ad-lab">
-        <div className="ad-lab-main">
-          {/* 顶部工作流切换条 */}
-          <div className="ad-lab-toolbar">
-            <div className="ad-seg" role="tablist" aria-label="制作模式">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "new"}
-                className="ad-seg-item"
-                onClick={() => draft.patch({ mode: "new" })}
-              >
-                新建角色卡
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "append"}
-                className="ad-seg-item"
-                disabled={props.voices.length === 0}
-                title={props.voices.length === 0 ? "音色库还没有角色，先新建一张" : "给已有角色补充新语种或新语气"}
-                onClick={() => draft.patch({ mode: "append" })}
-              >
-                补充到已有角色
-              </button>
-            </div>
-            <span className="ad-lab-toolbar-hint">
-              同一角色支持多国语种 × 多段语气，不再拆成多张卡
-            </span>
-            <div className="ml-auto flex items-center gap-1.5">
-              {props.onOpenDesign && (
-                <Button variant="outline" size="sm" onClick={props.onOpenDesign}>
-                  <Sparkles /> AI 声音设计
-                </Button>
-              )}
-              <Button variant="ghost" size="sm" onClick={() => void native.openPath(props.settings.paths.voiceDir)}>
-                <FolderOpen /> 目录
-              </Button>
+        <div className="cp-sheet">
+          <div className="cp-bar">
+            <ComposeTabs
+              label="制作模式"
+              value={mode}
+              items={[{ value: "new", label: "新建角色卡" }, { value: "append", label: "补充到已有角色", hidden: props.voices.length === 0 }]}
+              onChange={(next) => draft.patch({ mode: next })}
+            />
+            <div className="cp-tools">
+              {props.onOpenDesign && <button type="button" className="sd-tool" onClick={props.onOpenDesign}><Sparkles />声音设计</button>}
+              <button type="button" className="sd-tool" title="打开音色目录" onClick={() => void native.openPath(props.settings.paths.voiceDir)}><FolderOpen />目录</button>
             </div>
           </div>
 
@@ -527,16 +502,17 @@ export function VoiceLabPage(props: {
             <div className="ad-lab-identity-grid">
               {mode === "new" ? (
                 <>
-                  <Input
+                  <ComposeTitle
                     value={name}
                     onChange={(event) => draft.patch({ name: event.target.value })}
-                    placeholder="角色名称，如：陈千语 / 赫萝"
+                    placeholder="未命名角色"
                     aria-label="角色名称"
                   />
-                  <Input
+                  <input
+                    className="cp-sub ad-bare-input"
                     value={tags}
                     onChange={(event) => draft.patch({ tags: event.target.value })}
-                    placeholder="标签（可选），如：女声, 主角"
+                    placeholder="标签，如：女声, 主角"
                     aria-label="角色标签"
                   />
                 </>
@@ -579,9 +555,6 @@ export function VoiceLabPage(props: {
           <section className="ad-lab-tracks">
             <header className="ad-lab-tracks-head">
               <div className="ad-lang-tabs" role="tablist" aria-label="角色配音语种版本">
-                <span className="ad-lab-level-tag">
-                  <Globe className="size-3" /> 配音语种
-                </span>
                 {draftLanguages.length > 1 && (
                   <button
                     type="button"
@@ -642,7 +615,7 @@ export function VoiceLabPage(props: {
 
             {addLangOpen && (
               <div className="ad-lang-picker-bar">
-                <span className="text-[11.5px] font-medium text-secondary">新增配音语种版本（各语种独立管理语气样本）：</span>
+                <span className="text-[12px] font-medium text-secondary">新增配音语种版本（各语种独立管理语气样本）：</span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   {unusedLangPresets.map((preset) => (
                     <button
@@ -656,7 +629,7 @@ export function VoiceLabPage(props: {
                   ))}
                   <div className="inline-flex items-center gap-1">
                     <Input
-                      className="h-6 w-[112px] px-2 text-[11.5px]"
+                      className="h-6 w-[112px] px-2 text-[12px]"
                       value={customLang}
                       onChange={(e) => setCustomLang(e.target.value)}
                       placeholder="其他语种/方言"
@@ -667,7 +640,7 @@ export function VoiceLabPage(props: {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 px-2 text-[11.5px]"
+                      className="h-6 px-2 text-[12px]"
                       disabled={!customLang.trim()}
                       onClick={() => addNewLanguageTab(customLang)}
                     >
@@ -709,6 +682,39 @@ export function VoiceLabPage(props: {
               })}
             </div>
           </section>
+
+          <footer className="cp-foot">
+            <p>
+              {checklist.blocked ? (
+                <>
+                  <CircleAlert className="size-3.5 shrink-0" />
+                  <span>{checklist.blocked}</span>
+                </>
+              ) : (
+                <>
+                  <Check className="size-3.5 shrink-0" />
+                  <span>
+                    已就绪 · {namedLangCount > 0 ? `${namedLangCount} 种语种 · ` : ""}
+                    {takes.length} 段录音
+                    {totalDuration(takes) > 0 ? ` · ${totalDuration(takes).toFixed(1)}s` : ""}
+                  </span>
+                </>
+              )}
+            </p>
+            <div className="cp-actions">
+              <Button variant="ghost" size="sm" onClick={props.onGoVoices}>
+                去音色库 <ArrowRight />
+              </Button>
+              <Button disabled={!canSave} onClick={() => void save()}>
+                {saving ? <Loader2 className="animate-spin" /> : <Check />}
+                {saving
+                  ? "正在保存…"
+                  : mode === "append"
+                    ? `补充到「${targetVoice?.displayName || "角色卡"}」`
+                    : "保存角色音色卡"}
+              </Button>
+            </div>
+          </footer>
         </div>
 
         {/* 右侧：成品预览 + 任选段即时克隆试听 */}
@@ -726,7 +732,7 @@ export function VoiceLabPage(props: {
             <header className="ad-lab-side-head">
               <Sparkles className="size-3.5 text-primary" />
               <strong>即时克隆试听</strong>
-              <span className="ml-auto text-[11px] text-muted-foreground">不入历史</span>
+              <span className="ml-auto text-[12px] text-muted-foreground">不入历史</span>
             </header>
 
             {recordedTakes.length > 1 && (
@@ -771,47 +777,13 @@ export function VoiceLabPage(props: {
                 key={previewAudio}
                 src={convertFileSrc(previewAudio)}
                 compact
-                accent="#1a73e8"
-                className="ad-wave-speech"
+                tone="voice"
+                
               />
             )}
             <audio ref={previewRef} src={previewAudio ? convertFileSrc(previewAudio) : undefined} />
           </section>
         </aside>
-      </div>
-
-      {/* 底部行动栏：精炼单一状态提示 + 保存主按钮 */}
-      <div className="ad-action-bar ad-action-bar-quiet">
-        <span className={`inline-flex items-center gap-1.5 text-[12px] ${checklist.blocked ? "text-[#b45309]" : "text-success"}`}>
-          {checklist.blocked ? (
-            <>
-              <CircleAlert className="size-3.5 shrink-0" />
-              <span>{checklist.blocked}</span>
-            </>
-          ) : (
-            <>
-              <Check className="size-3.5 shrink-0" />
-              <span>
-                已就绪 · {namedLangCount > 0 ? `${namedLangCount} 种语种 · ` : ""}
-                {takes.length} 段录音
-                {totalDuration(takes) > 0 ? ` · ${totalDuration(takes).toFixed(1)}s` : ""}
-              </span>
-            </>
-          )}
-        </span>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={props.onGoVoices}>
-            去音色库 <ArrowRight />
-          </Button>
-          <Button disabled={!canSave} onClick={() => void save()}>
-            {saving ? <Loader2 className="animate-spin" /> : <Check />}
-            {saving
-              ? "正在保存…"
-              : mode === "append"
-                ? `补充到「${targetVoice?.displayName || "角色卡"}」`
-                : "保存角色音色卡"}
-          </Button>
-        </div>
       </div>
     </div>
   );

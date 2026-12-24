@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input, Textarea } from "@/components/ui/input";
 import { importAudioFile } from "@/lib/audioImport";
 import { executeAudio } from "@/lib/jobs";
+import { claimAudio, releaseAudio } from "@/lib/audioPlayback";
 import { isCancelled, native } from "@/lib/native";
 import { queue } from "@/lib/queue";
 import { referenceTranscriptionModel } from "@/lib/referenceTranscription";
@@ -23,7 +24,6 @@ import {
   voiceLanguages,
 } from "@/lib/voiceCard";
 
-let stopToneAudio: (() => void) | null = null;
 
 export function langPillClass(code?: string | null): string {
   const norm = normalizeVoiceLanguage(code);
@@ -69,7 +69,7 @@ function ToneRow(props: {
             </span>
           )}
           {t.durationSec != null && (
-            <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">
+            <span className="ml-auto shrink-0 text-[12px] tabular-nums text-muted-foreground">
               {t.durationSec.toFixed(1)}s
             </span>
           )}
@@ -166,8 +166,7 @@ export function ToneManager(props: {
 
   useEffect(
     () => () => {
-      stopToneAudio?.();
-      audioRef.current = null;
+      stopRef.current();
     },
     [],
   );
@@ -180,12 +179,14 @@ export function ToneManager(props: {
     [takes, selectedLang],
   );
 
-  function stop() {
+  // 引用要稳定：登记给全局播放协调的必须一直是同一个函数
+  const stopRef = useRef(() => {
     audioRef.current?.pause();
     audioRef.current = null;
     setPlayingKey(null);
-    if (stopToneAudio === stop) stopToneAudio = null;
-  }
+    releaseAudio(stopRef.current);
+  });
+  const stop = stopRef.current;
 
   async function reload() {
     try {
@@ -203,10 +204,9 @@ export function ToneManager(props: {
       return;
     }
     stop();
-    stopToneAudio?.();
     const el = new Audio(convertFileSrc(take.wavPath));
     audioRef.current = el;
-    stopToneAudio = stop;
+    claimAudio(stop);
     setPlayingKey(key);
     el.onended = stop;
     el.onerror = () => {
@@ -363,7 +363,7 @@ export function ToneManager(props: {
             <div className="flex items-center gap-1.5">
               <Globe className="size-3.5 text-primary" />
               <span className="text-[12px] font-semibold text-foreground">配音语种版本</span>
-              <span className="text-[11px] tabular-nums text-muted-foreground">({Math.max(1, languages.length)})</span>
+              <span className="text-[12px] tabular-nums text-muted-foreground">({Math.max(1, languages.length)})</span>
             </div>
             <button
               type="button"
@@ -462,7 +462,7 @@ export function ToneManager(props: {
             <span className="text-[12px] font-medium text-secondary">参考音频（支持 WAV / MP3 / FLAC / M4A 或现场录音）</span>
             {addFile ? (
               <div className="ad-slot-filled">
-                <WaveformPlayer key={addFile} src={convertFileSrc(addFile)} title={addFileName || undefined} compact accent="#1a73e8" className="ad-wave-speech flex-1" />
+                <WaveformPlayer key={addFile} src={convertFileSrc(addFile)} title={addFileName || undefined} compact tone="voice" className="flex-1" />
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => fileInputRef.current?.click()}>更换</Button>
               </div>
             ) : (

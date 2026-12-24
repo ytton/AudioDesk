@@ -43,6 +43,7 @@ const TASK_LABELS: Record<string, string> = {
   s2s: "语音到语音",
   turn: "轮次检测",
   wake_word: "唤醒词",
+  speaker: "声纹识别",
   music_caption: "曲风识别",
   music_train: "LoRA 训练",
 };
@@ -123,6 +124,8 @@ export function supportsAudioTool(family: ModelFamily, tool: AudioTool): boolean
 }
 
 export function supportsMusic(family: ModelFamily): boolean {
+  // 训练套件与分析模型名字里也带 yue / music，但不能生成歌曲
+  if (family.needs_extra_input || /_training$|_analysis$/.test(family.category || "")) return false;
   const tasks = tasksOf(family);
   return (
     tasks.includes("t2m") ||
@@ -134,7 +137,7 @@ export function supportsMusic(family: ModelFamily): boolean {
 }
 
 export function supportsSfx(family: ModelFamily): boolean {
-  if (family.family === "liveavatar") return false;
+  if (family.needs_extra_input || family.family === "liveavatar") return false;
   const tasks = tasksOf(family);
   return tasks.includes("sfx") || family.family === "midashenglm_gen";
 }

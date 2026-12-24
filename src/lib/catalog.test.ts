@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { categoryLabel, families, packageById, supportsAudioTool, supportsMusic, supportsSfx, supportsSpeech, taskLabel } from "./catalog";
+import MODEL_SIZES from "@/data/model-sizes.json";
 import { parsePrompt, renderPrompt } from "./voicesParse";
 
 describe("catalog", () => {
@@ -8,6 +9,16 @@ describe("catalog", () => {
     expect(hit).toBeTruthy();
     expect(hit?.family.family).toBe("kokoro_tts");
     expect(supportsSpeech(hit!.family, "tts")).toBe(true);
+  });
+
+  it("ACE Music v1 Flash 可用于音乐创作，且不暴露只出半成品的参数", () => {
+    const hit = packageById("ace_music_v1_flash_q8_0")!;
+    expect(supportsMusic(hit.family)).toBe(true);
+    expect(hit.family.recommended_package).toBe(hit.pkg.id);
+    const names = hit.family.options.request.map((param) => param.name);
+    expect(names).toEqual(expect.arrayContaining(["lyrics", "duration_sec", "seed"]));
+    expect(names).not.toContain("stop_after");
+    for (const pkg of hit.family.packages) expect(MODEL_SIZES.packages).toHaveProperty(pkg.id);
   });
 
   it("maps every catalog category and task to a Chinese label", () => {

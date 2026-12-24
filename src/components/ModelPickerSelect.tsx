@@ -1,6 +1,7 @@
 import { AudioLines, ChevronDown, Search, Target, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FloatingPopover } from "./ui/floating-popover";
+import { OptionBadge } from "./ui/select";
 import { cn } from "@/lib/utils";
 
 export interface ModelPickerOption {
@@ -33,7 +34,7 @@ export function ModelAvatar({ option, size = 8 }: { option: Pick<ModelPickerOpti
     <img
       src={option.logo}
       alt=""
-      className={cn(box, "shrink-0 rounded-[8px] bg-card object-cover shadow-[0_1px_2px_rgba(16,24,40,0.08)]")}
+      className={cn(box, "shrink-0 rounded-[8px] bg-card object-cover shadow-xs")}
       onError={() => setFailed(true)}
       loading="lazy"
     />
@@ -58,7 +59,7 @@ function RatingBar({ value, active }: { value: number; active?: boolean }) {
 export function RatingGroup({ option }: { option: Pick<ModelPickerOption, "speed" | "quality"> }) {
   if (option.speed == null && option.quality == null) return null;
   return (
-    <span className="grid shrink-0 content-center justify-items-end gap-1 text-[10px] leading-none text-muted-foreground" title={RATING_HINT}>
+    <span className="grid shrink-0 content-center justify-items-end gap-1 text-[11px] leading-none text-muted-foreground" title={RATING_HINT}>
       <span className="flex items-center gap-1">
         <Zap className="size-3 shrink-0" aria-hidden="true" />
         <RatingBar value={option.speed ?? 3} active />
@@ -129,14 +130,14 @@ export function ModelPickerSelect(props: {
         aria-expanded={open}
         onClick={() => (open ? close() : setOpen(true))}
         className={cn(
-          "flex min-h-[46px] w-full items-center gap-2.5 rounded-[10px] bg-muted px-2.5 py-1.5 text-left outline-none transition-colors",
-          "hover:bg-[#e8ecf1] focus-visible:bg-[#e8ecf1] focus-visible:shadow-[0_0_0_1px_var(--color-primary)] disabled:opacity-50",
+          "ui-field flex min-h-[46px] w-full items-center gap-2.5 rounded-[10px] border border-transparent bg-muted px-2.5 py-1.5 text-left",
+          "hover:bg-hover disabled:opacity-50",
         )}
       >
         {selected ? (
           <ModelAvatar option={selected} />
         ) : (
-          <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-muted-foreground shadow-[0_1px_2px_rgba(16,24,40,0.08)]">
+          <span className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-card text-muted-foreground shadow-xs">
             <AudioLines className="size-4" aria-hidden="true" />
           </span>
         )}
@@ -144,7 +145,7 @@ export function ModelPickerSelect(props: {
           <span className="grid min-w-0 flex-1 gap-0.5">
             <span className="truncate text-[13px] font-medium leading-tight text-foreground">{selected.title}</span>
             <span className="flex min-w-0 items-center gap-2 leading-tight">
-              <span className="truncate text-[11px] text-muted-foreground">
+              <span className="truncate text-[12px] text-muted-foreground">
                 {selected.subtitle}
                 {selected.installed === false ? " · 未安装" : ""}
               </span>
@@ -170,7 +171,7 @@ export function ModelPickerSelect(props: {
                 }}
                 placeholder="搜索模型…"
                 aria-label="搜索模型"
-                className="h-8 w-full rounded-[8px] border border-input bg-surface pl-8 pr-2 text-[13px] outline-none placeholder:text-muted-foreground focus:border-primary"
+                className="ui-field h-8 w-full rounded-[8px] border border-input bg-surface pl-8 pr-2 text-[13px] placeholder:text-muted-foreground"
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                     e.preventDefault();
@@ -204,7 +205,7 @@ export function ModelPickerSelect(props: {
                     aria-selected={active}
                     className={cn(
                       "relative flex w-full items-center gap-2.5 rounded-[9px] border-0 px-2 py-2 text-left outline-none transition-colors",
-                      active ? "bg-[#e8f0fe]" : index === highlight ? "bg-muted/70" : "bg-transparent",
+                      active ? "bg-accent" : index === highlight ? "bg-muted" : "bg-transparent",
                     )}
                     onPointerEnter={() => setHighlight(index)}
                     onClick={() => select(option.value)}
@@ -223,16 +224,9 @@ export function ModelPickerSelect(props: {
                       </span>
                       <span className="flex min-w-0 items-center gap-1.5 leading-tight">
                         {option.installed !== undefined && (
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-full px-1.5 py-px text-[10px] font-medium leading-[14px]",
-                              option.installed ? "bg-[#ecfdf3] text-success" : "bg-muted text-muted-foreground",
-                            )}
-                          >
-                            {option.installed ? "已安装" : "未安装"}
-                          </span>
+                          <OptionBadge badge={option.installed ? { label: "已安装", tone: "success" } : { label: "未安装" }} />
                         )}
-                        <span className="truncate text-[11px] text-muted-foreground">{option.subtitle}</span>
+                        <span className="truncate text-[12px] text-muted-foreground">{option.subtitle}</span>
                       </span>
                     </span>
                     {/* 速度/质量指标在右侧竖排展示 */}

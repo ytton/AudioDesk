@@ -4,18 +4,18 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-[7px] whitespace-nowrap rounded-[8px] text-[14px] font-medium transition-colors disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-[7px] whitespace-nowrap rounded-[8px] text-[13px] font-medium transition-[background-color,border-color,color,box-shadow] duration-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-[#1b5ed4] border border-primary",
-        outline: "border border-border bg-card hover:bg-soft text-foreground",
-        ghost: "hover:bg-soft text-secondary",
-        destructive: "bg-destructive text-white hover:bg-[#912018]",
+        default: "border border-transparent bg-primary text-primary-foreground shadow-xs hover:bg-primary-hover",
+        outline: "border border-input bg-card text-foreground hover:border-border-strong hover:bg-soft",
+        ghost: "text-secondary hover:bg-muted hover:text-foreground",
+        destructive: "bg-destructive text-card hover:bg-destructive-hover",
       },
       size: {
-        default: "min-h-[34px] px-[11px] py-[5px]",
-        sm: "min-h-[28px] px-2 text-[12px]",
+        default: "min-h-[34px] px-3.5 py-[5px]",
+        sm: "min-h-[28px] gap-1.5 px-2.5 text-[12px] [&_svg]:size-3.5",
         icon: "h-[34px] w-[34px] p-0",
       },
     },

@@ -60,7 +60,7 @@ export function previewTriggeredPrompt(style: string, trigger: string): string {
   if (!cleanTrigger) return cleanStyle;
   if (!cleanStyle) return cleanTrigger;
   if (cleanStyle.toLowerCase().includes(cleanTrigger.toLowerCase())) return cleanStyle;
-  return `${cleanTrigger}, ${cleanStyle}`;
+  return `${cleanTrigger}, in the style of ${cleanTrigger}. ${cleanStyle}`;
 }
 
 /** 将 .lrc / .srt 歌词清洗为适合训练标注的纯歌词文本。 */

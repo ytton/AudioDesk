@@ -20,8 +20,11 @@ import {
   Wand2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ComposeText } from "@/components/Compose";
 import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
+import { WaveformPlayer } from "@/components/WaveformPlayer";
+import { player, usePlayer } from "@/lib/player";
+import { Input } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -109,13 +112,16 @@ export function LoraDatasetLabelView(props: {
   const [singleBusy, setSingleBusy] = useState<"" | "style" | "lyrics" | "save">("");
 
   // 本地试听播放器
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [playingPath, setPlayingPath] = useState("");
+  const playingPath = usePlayer((state) => (state.playing ? state.track?.path ?? "" : ""));
   const prevDownloadSigRef = useRef("");
 
+  const vocalSepTouched = useRef(false);
   const refreshModels = useCallback(async () => {
     try {
-      setModels(await checkLabelingModelsStatus(props.settings));
+      const status = await checkLabelingModelsStatus(props.settings);
+      setModels(status);
+      // 带伴奏直接转录错字很多：装了分离模型就默认先提纯，用户改过则以用户为准
+      if (!vocalSepTouched.current) setWantVocalSep(status.vocalSep.installed);
     } catch {
       // 忽略尚未初始化模型目录时的错误
     }
@@ -292,27 +298,8 @@ export function LoraDatasetLabelView(props: {
   }, [selectedTrack, dirty, editStyle, editGenre, editBpm, editKey, editSig, editLyrics, editInst, saveSingleTrack, props.onNotice]);
 
   function togglePlayTrack(track: DatasetTrack) {
-    const el = audioRef.current;
-    if (selectedTrack?.audioPath !== track.audioPath) {
-      setSelectedPath(track.audioPath);
-      setPlayingPath(track.audioPath);
-      requestAnimationFrame(() => {
-        const player = audioRef.current;
-        if (player) {
-          player.currentTime = 0;
-          void player.play().catch(() => undefined);
-        }
-      });
-      return;
-    }
-    if (!el) return;
-    if (!el.paused && playingPath === track.audioPath) {
-      el.pause();
-      setPlayingPath("");
-    } else {
-      setPlayingPath(track.audioPath);
-      void el.play().catch(() => undefined);
-    }
+    setSelectedPath(track.audioPath);
+    player.toggle({ src: convertFileSrc(track.audioPath), title: track.fileName, path: track.audioPath });
   }
 
   function toggleCheck(path: string) {
@@ -611,12 +598,12 @@ export function LoraDatasetLabelView(props: {
   const missingCount = props.tracks.length - labeledCount;
 
   return (
-    <div className="ad-label-shell">
+    <div className="ad-label-shell tool-scroll">
       {/* 顶部双卡：左侧数据集信息，右侧 AI 自动打标引擎与批量控制 */}
       <div className="ad-label-top-grid">
         <section className="ad-music-section">
           <div className="ad-music-section-head">
-            <div><FolderOpen /><span>数据集目录与触发词</span></div>
+            <div><FolderOpen /><span>数据集</span></div>
             <div className="flex items-center gap-1.5">
               {props.datasetDir && (
                 <button
@@ -646,7 +633,7 @@ export function LoraDatasetLabelView(props: {
               />
             </label>
             <label className="ad-field">
-              <span>触发词（Trigger · 自动注入训练条件）</span>
+              <span>触发词</span>
               <Input
                 value={props.trigger}
                 onChange={(e) => props.onTriggerChange(e.target.value)}
@@ -656,11 +643,11 @@ export function LoraDatasetLabelView(props: {
             </label>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/35 px-2.5 py-2 text-[11.5px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <div className="min-w-0 flex-1">
               {props.datasetDir ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="max-w-[240px] truncate font-mono text-[11px] text-foreground" title={props.datasetDir}>
+                  <span className="max-w-[240px] truncate font-mono text-[12px] text-foreground" title={props.datasetDir}>
                     {props.datasetDir}
                   </span>
                   <span className={`ad-chip ${missingCount === 0 && props.tracks.length > 0 ? "ad-chip-success" : ""}`}>
@@ -679,14 +666,14 @@ export function LoraDatasetLabelView(props: {
               disabled={!props.datasetDir}
               onClick={props.onProceedToTrain}
             >
-              前往 ② 联合训练 <ArrowRight className="size-3.5" />
+              去训练 <ArrowRight className="size-3.5" />
             </Button>
           </div>
         </section>
 
         <section className="ad-music-section">
           <div className="ad-music-section-head">
-            <div><Wand2 /><span>AI 自动打标引擎（本地运行 · 可随时中止）</span></div>
+            <div><Wand2 /><span>自动打标</span></div>
             <button
               type="button"
               className="ad-cue-toggle"
@@ -701,7 +688,7 @@ export function LoraDatasetLabelView(props: {
           <div className="ad-label-models-row">
             <div className={`ad-label-model-pill ${models?.style.installed ? "is-ready" : "is-missing"}`}>
               <span className="ad-label-model-title">曲风识别</span>
-              <span className="truncate text-[11px]">
+              <span className="truncate text-[12px]">
                 {models?.style.installed ? models.style.name : "未安装 MOSS 曲风包"}
               </span>
               {!models?.style.installed && (
@@ -717,7 +704,7 @@ export function LoraDatasetLabelView(props: {
 
             <div className={`ad-label-model-pill ${models?.asr.installed ? "is-ready" : "is-missing"}`}>
               <span className="ad-label-model-title">歌词转录</span>
-              <span className="truncate text-[11px]">
+              <span className="truncate text-[12px]">
                 {models?.asr.installed ? models.asr.name : "未安装 ASR 转录模型"}
               </span>
               {!models?.asr.installed && (
@@ -732,8 +719,8 @@ export function LoraDatasetLabelView(props: {
             </div>
 
             <div className={`ad-label-model-pill ${models?.vocalSep.installed ? "is-ready" : ""}`}>
-              <span className="ad-label-model-title">人声提纯（可选）</span>
-              <span className="truncate text-[11px]">
+              <span className="ad-label-model-title">人声提纯</span>
+              <span className="truncate text-[12px]">
                 {models?.vocalSep.installed ? models.vocalSep.name : "未安装 BS-Roformer"}
               </span>
               {!models?.vocalSep.installed && (
@@ -786,7 +773,7 @@ export function LoraDatasetLabelView(props: {
                 type="checkbox"
                 checked={wantVocalSep}
                 disabled={batchLabeling || !wantLyrics}
-                onChange={(e) => setWantVocalSep(e.target.checked)}
+                onChange={(e) => { vocalSepTouched.current = true; setWantVocalSep(e.target.checked); }}
               />
               <span>先人声分离</span>
             </label>
@@ -821,7 +808,7 @@ export function LoraDatasetLabelView(props: {
 
           {batchLabeling && batchProgress.total > 0 && (
             <div className="grid gap-1">
-              <div className="flex items-center justify-between text-[11px] text-primary">
+              <div className="flex items-center justify-between text-[12px] text-primary">
                 <span className="flex items-center gap-1.5 truncate">
                   <Loader2 className="size-3 animate-spin" /> {batchProgress.text}
                 </span>
@@ -839,7 +826,7 @@ export function LoraDatasetLabelView(props: {
           )}
 
           {batchErrors.length > 0 && (
-            <div className="max-h-16 overflow-y-auto rounded-md border border-amber-200 bg-amber-50/70 px-2.5 py-1.5 text-[11px] text-amber-900">
+            <div className="max-h-16 overflow-y-auto rounded-md border border-warning-line bg-warning-soft px-2.5 py-1.5 text-[12px] text-warning">
               {batchErrors.map((err, idx) => (
                 <div key={idx} className="flex items-start gap-1">
                   <AlertTriangle className="mt-0.5 size-3 shrink-0" />
@@ -939,7 +926,7 @@ export function LoraDatasetLabelView(props: {
             >
               设为纯音乐
             </button>
-            <span className="ml-auto text-[11px] text-muted-foreground">
+            <span className="ml-auto text-[12px] text-muted-foreground">
               作用对象：{checkedPaths.size > 0 ? `已勾选 ${checkedPaths.size} 首` : `全部 ${props.tracks.length} 首`}
             </span>
           </div>
@@ -1012,7 +999,7 @@ export function LoraDatasetLabelView(props: {
                 <input type="checkbox" checked={caseSensitive} onChange={(e) => setCaseSensitive(e.target.checked)} />
                 <span>区分大小写</span>
               </label>
-              <span className="text-[11px] tabular-nums text-muted-foreground">
+              <span className="text-[12px] tabular-nums text-muted-foreground">
                 命中 {findMatchCount} 首
               </span>
               <Button
@@ -1040,9 +1027,9 @@ export function LoraDatasetLabelView(props: {
       {/* 主体：左列歌曲清单 + 右列全尺寸单曲精修面板 */}
       {!props.tracks.length ? (
         <div className="ad-label-empty">
-          <button type="button" className="ad-music-upload max-w-[560px]" onClick={props.onPickDataset}>
+          <button type="button" className="ad-music-upload content-center" onClick={props.onPickDataset}>
             <FolderOpen />
-            <span>第一步：选择要训练的歌曲文件夹</span>
+            <span>选择要训练的歌曲文件夹</span>
             <small>
               建议准备 8–20 首同风格 / 同唱腔歌曲（支持 WAV / FLAC / MP3 / M4A / AAC / OGG / OPUS）。
               已有 .txt / .yue2.txt / .lrc 会自动加载，缺失项可一键自动打标并逐首试听精修。
@@ -1116,15 +1103,15 @@ export function LoraDatasetLabelView(props: {
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
                         <span className={`ad-train-dot ${ready ? "is-ok" : "is-warn"}`} />
-                        <span className="truncate text-[12.5px] font-medium text-foreground">{track.fileName}</span>
+                        <span className="truncate text-[13px] font-medium text-foreground">{track.fileName}</span>
                         {track.durationSec != null && (
-                          <span className="shrink-0 tabular-nums text-[10.5px] text-muted-foreground">
-                            {formatDuration(track.durationSec)}
+                          <span className="shrink-0 tabular-nums text-[11px] text-muted-foreground">
+                            {formatDuration(track.durationSec * 1000)}
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                        <span className="max-w-[200px] truncate">
+                      <div className="mt-0.5 flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[12px] text-muted-foreground">
+                        <span className="min-w-0 truncate">
                           {track.style || "（未填写风格描述）"}
                         </span>
                         <span>·</span>
@@ -1142,7 +1129,7 @@ export function LoraDatasetLabelView(props: {
                       <span className={`ad-chip ${ready ? "ad-chip-success" : ""}`}>
                         {ready ? (track.instrumental ? "纯音乐 ✓" : "已标完") : reasons.join("/")}
                       </span>
-                      {track.hasLrc && <span className="font-mono text-[10px] text-primary">.lrc</span>}
+                      {track.hasLrc && <span className="font-mono text-[11px] text-primary">.lrc</span>}
                     </div>
                   </div>
                 );
@@ -1159,10 +1146,10 @@ export function LoraDatasetLabelView(props: {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <Music2 className="size-4 shrink-0 text-primary" />
-                  <h3 className="truncate text-[13.5px] font-semibold text-foreground">{selectedTrack.fileName}</h3>
+                  <h3 className="truncate text-[14px] font-semibold text-foreground">{selectedTrack.fileName}</h3>
                   {dirty && <span className="ad-chip text-warning">未保存</span>}
                   {!dirty && isTrackLabelComplete(selectedTrack) && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-success">
+                    <span className="inline-flex items-center gap-1 text-[12px] text-success">
                       <CheckCircle2 className="size-3.5" /> 已同步 sidecar
                     </span>
                   )}
@@ -1220,34 +1207,21 @@ export function LoraDatasetLabelView(props: {
                 </div>
               </div>
 
-              {/* 本地试听播放器 */}
-              <div className="ad-label-audio-bar">
-                <audio
-                  ref={audioRef}
-                  key={selectedTrack.audioPath}
-                  controls
-                  preload="metadata"
-                  src={convertFileSrc(selectedTrack.audioPath)}
-                  onPlay={() => setPlayingPath(selectedTrack.audioPath)}
-                  onPause={() => setPlayingPath((cur) => (cur === selectedTrack.audioPath ? "" : cur))}
-                  onEnded={() => setPlayingPath("")}
-                  className="h-8 w-full"
-                />
-              </div>
+              <WaveformPlayer key={selectedTrack.audioPath} src={convertFileSrc(selectedTrack.audioPath)} trackTitle={selectedTrack.fileName} path={selectedTrack.audioPath} compact />
 
               {/* YuE2 一句式风格描述 */}
               <div className="grid gap-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-foreground">
-                    YuE2 一句式风格描述（写入 <code>.yue2.txt</code> &amp; <code>.txt</code> caption）
+                  <span className="text-[12px] font-medium text-muted-foreground">
+                    风格描述
                   </span>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-[12px] text-muted-foreground">
                     建议包含：语种、流派、情绪、人声、主要乐器、BPM
                   </span>
                 </div>
-                <Textarea
-                  rows={3}
-                  className="min-h-[72px] text-[12px] leading-5"
+                <ComposeText
+                  className="is-note"
+                  aria-label="风格描述"
                   value={editStyle}
                   onChange={(e) => {
                     setEditStyle(e.target.value);
@@ -1263,8 +1237,8 @@ export function LoraDatasetLabelView(props: {
                   ))}
                 </div>
                 {triggeredPreview && (
-                  <div className="rounded-md border border-blue-100 bg-blue-50/55 px-2.5 py-1.5 text-[11px] text-slate-700">
-                    <span className="font-medium text-primary">训练实际条件预览：</span>
+                  <div className="text-[12px] text-muted-foreground">
+                    <span>训练时写入：</span>
                     <span className="font-mono">{triggeredPreview}</span>
                   </div>
                 )}
@@ -1346,10 +1320,10 @@ export function LoraDatasetLabelView(props: {
               <div className="grid gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
-                    <span className="text-[12px] font-medium text-foreground">
-                      歌曲歌词（写入 <code>.txt</code> lyrics）
+                    <span className="text-[12px] font-medium text-muted-foreground">
+                      歌词
                     </span>
-                    <label className="flex items-center gap-1.5 text-[11.5px] text-secondary">
+                    <label className="flex items-center gap-1.5 text-[12px] text-secondary">
                       <Switch
                         checked={editInst}
                         onCheckedChange={(v) => {
@@ -1363,7 +1337,7 @@ export function LoraDatasetLabelView(props: {
                   </div>
                   {!editInst && (
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                      <span className="text-[12px] tabular-nums text-muted-foreground">
                         有效歌词 {countLyricLines(editLyrics)} 行
                       </span>
                       <button
@@ -1381,7 +1355,7 @@ export function LoraDatasetLabelView(props: {
                 </div>
 
                 {editInst ? (
-                  <p className="rounded-md border border-dashed border-border px-3 py-2.5 text-[11.5px] text-muted-foreground">
+                  <p className="text-[12px] text-muted-foreground">
                     已标记为纯音乐：训练时会自动设置 <code>is_instrumental: true</code> 并跳过歌词编码。
                   </p>
                 ) : (
@@ -1393,9 +1367,9 @@ export function LoraDatasetLabelView(props: {
                         </button>
                       ))}
                     </div>
-                    <Textarea
-                      rows={9}
-                      className="min-h-[190px] font-mono text-[12px] leading-5"
+                    <ComposeText
+                      className="is-verse"
+                      aria-label="歌词"
                       value={editLyrics}
                       onChange={(e) => {
                         setEditLyrics(e.target.value);

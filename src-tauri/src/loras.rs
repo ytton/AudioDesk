@@ -2,7 +2,9 @@ use crate::error::{CmdResult, CommandError};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use serde_json::Value;
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 pub const LORAS_SUBDIR: &str = "LoRAs";
@@ -154,6 +156,7 @@ pub fn list_loras(models_root: &str) -> CmdResult<LoraInventory> {
         for entry in entries.flatten() {
             let path = entry.path();
             if is_lora_file(&path) {
+                upgrade_in_place(&path);
                 let file_name = path
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -204,6 +207,7 @@ pub fn list_loras(models_root: &str) -> CmdResult<LoraInventory> {
                         if !is_lora_file(&sub_path) {
                             continue;
                         }
+                        upgrade_in_place(&sub_path);
                         let file_name = sub_path
                             .file_name()
                             .map(|n| n.to_string_lossy().into_owned())
@@ -289,6 +293,122 @@ pub fn list_loras(models_root: &str) -> CmdResult<LoraInventory> {
     })
 }
 
+/// 训练器导出的张量名 → audio.cpp 认识的名字；不是训练器命名则返回 None。
+/// 例：`yue2.blk.3.nar_attn_q.lokr_w1` → `model.layers.3.nar_self_attn.q_proj.lokr_w1`
+fn engine_tensor_name(name: &str) -> Option<String> {
+    let (layer, rest) = name.strip_prefix("yue2.blk.")?.split_once('.')?;
+    let (module, factor) = rest.split_once('.')?;
+    let (nar, module) = match module.strip_prefix("nar_") {
+        Some(m) => ("nar_", m),
+        None => ("", module),
+    };
+    let target = match module {
+        "attn_q" => "self_attn.q_proj",
+        "attn_k" => "self_attn.k_proj",
+        "attn_v" => "self_attn.v_proj",
+        "attn_output" => "self_attn.o_proj",
+        "ffn_gate" => "mlp.gate_proj",
+        "ffn_up" => "mlp.up_proj",
+        "ffn_down" => "mlp.down_proj",
+        _ => return None,
+    };
+    Some(format!("model.layers.{layer}.{nar}{target}.{factor}"))
+}
+
+/// 读取 safetensors 头，返回头 JSON 与数据区起点；不是 safetensors 则为 None
+fn read_safetensors_header(file: &mut fs::File) -> Option<(serde_json::Map<String, Value>, u64)> {
+    let total = file.metadata().ok()?.len();
+    let mut len = [0u8; 8];
+    file.read_exact(&mut len).ok()?;
+    let len = u64::from_le_bytes(len);
+    if len > 64 * 1024 * 1024 || len + 8 > total {
+        return None;
+    }
+    let mut raw = vec![0u8; len as usize];
+    file.read_exact(&mut raw).ok()?;
+    match serde_json::from_slice(&raw).ok()? {
+        Value::Object(map) => Some((map, len + 8)),
+        _ => None,
+    }
+}
+
+/// 把训练器权重改写成 audio.cpp 能加载的布局，返回是否做了转换。
+/// 训练器把 alpha 只写在文件元数据里，引擎却只读 `<模块>.alpha` 张量，缺了会按 1 倍而非 alpha/rank 合并，
+/// 所以除了改名还要补上 alpha。
+fn convert_trainer_weights(src: &Path, dest: &Path) -> std::io::Result<bool> {
+    let mut input = fs::File::open(src)?;
+    let Some((mut header, data_start)) = read_safetensors_header(&mut input) else {
+        return Ok(false);
+    };
+    if !header.keys().any(|k| engine_tensor_name(k).is_some()) {
+        return Ok(false);
+    }
+    let meta = header.remove("__metadata__");
+    let alpha = meta
+        .as_ref()
+        .and_then(|m| m.get("alpha"))
+        .and_then(Value::as_str)
+        .and_then(|v| v.trim().parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0);
+    let mut out = serde_json::Map::new();
+    if let Some(meta) = meta {
+        out.insert("__metadata__".into(), meta);
+    }
+    let mut end = input.metadata()?.len() - data_start;
+    let mut modules = std::collections::BTreeSet::new();
+    for (name, info) in header {
+        let name = engine_tensor_name(&name).unwrap_or(name);
+        // 完整的 lokr_w2 不按 rank 缩放，引擎同样如此，补 alpha 也不会改变结果
+        if let Some(i) = name.find(".lokr_").or_else(|| name.find(".lora_")) {
+            modules.insert(name[..i].to_string());
+        }
+        out.insert(name, info);
+    }
+    let mut tail = Vec::new();
+    if let Some(alpha) = alpha {
+        for module in modules {
+            let key = format!("{module}.alpha");
+            if !out.contains_key(&key) {
+                out.insert(key, serde_json::json!({ "dtype": "F32", "shape": [1], "data_offsets": [end, end + 4] }));
+                tail.extend_from_slice(&alpha.to_le_bytes());
+                end += 4;
+            }
+        }
+    }
+    let mut raw = serde_json::to_vec(&out)?;
+    raw.resize(raw.len().next_multiple_of(8), b' ');
+    // 先写临时文件再改名，中途失败不会留下半个权重，也允许 src 与 dest 相同
+    let partial = dest.with_extension("safetensors.partial");
+    let written = (|| {
+        let mut output = std::io::BufWriter::new(fs::File::create(&partial)?);
+        output.write_all(&(raw.len() as u64).to_le_bytes())?;
+        output.write_all(&raw)?;
+        std::io::copy(&mut input, &mut output)?;
+        output.write_all(&tail)?;
+        output.flush()
+    })();
+    drop(input);
+    if let Err(e) = written.and_then(|_| fs::rename(&partial, dest)) {
+        let _ = fs::remove_file(&partial);
+        return Err(e);
+    }
+    Ok(true)
+}
+
+/// 旧版入库时原样复制了训练器权重，引擎加载不了；扫描到就地转换一次。失败不影响列表展示。
+fn upgrade_in_place(path: &Path) {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = convert_trainer_weights(path, path);
+}
+
+fn copy_lora(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if !convert_trainer_weights(src, dest)? {
+        fs::copy(src, dest)?;
+    }
+    Ok(())
+}
+
 pub fn import_lora(
     models_root: &str,
     source: &str,
@@ -334,7 +454,7 @@ pub fn import_lora(
             idx += 1;
         }
     }
-    fs::copy(&src, &dest).map_err(|e| {
+    copy_lora(&src, &dest).map_err(|e| {
         CommandError::operational("io", format!("复制 LoRA 文件失败：{e}"), "import_lora")
     })?;
     let file_name = dest
@@ -392,10 +512,10 @@ pub fn import_lora_pair(
 
     let ar_dest = dest_dir.join(format!("{base_folder}_ar.safetensors"));
     let nar_dest = dest_dir.join(format!("{base_folder}_nar.safetensors"));
-    fs::copy(ar_source, &ar_dest).map_err(|e| {
+    copy_lora(ar_source, &ar_dest).map_err(|e| {
         CommandError::operational("io", format!("复制 AR LoRA 失败：{e}"), "import_lora_pair")
     })?;
-    fs::copy(nar_source, &nar_dest).map_err(|e| {
+    copy_lora(nar_source, &nar_dest).map_err(|e| {
         CommandError::operational("io", format!("复制 NAR LoRA 失败：{e}"), "import_lora_pair")
     })?;
     let meta = LoraMetaFile {
@@ -452,6 +572,64 @@ mod tests {
         assert_eq!(detect_lora_role("anm_yue2_joint_nar_step200.safetensors"), "nar");
         assert_eq!(detect_lora_role("native-nar.safetensors"), "nar");
         assert_eq!(detect_lora_role("guitar_star_v2.safetensors"), "generic");
+    }
+
+    fn write_safetensors(path: &Path, meta: Value, tensors: &[(&str, &[u8])]) {
+        let mut header = serde_json::Map::new();
+        header.insert("__metadata__".into(), meta);
+        let mut data = Vec::new();
+        for (name, bytes) in tensors {
+            let start = data.len();
+            data.extend_from_slice(bytes);
+            header.insert(name.to_string(), serde_json::json!({ "dtype": "BF16", "shape": [1, bytes.len() / 2], "data_offsets": [start, data.len()] }));
+        }
+        let raw = serde_json::to_vec(&header).unwrap();
+        let mut out = (raw.len() as u64).to_le_bytes().to_vec();
+        out.extend(raw);
+        out.extend(data);
+        fs::write(path, out).unwrap();
+    }
+
+    #[test]
+    fn trainer_weights_are_converted_for_the_engine() {
+        let root = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let ar = src.path().join("x_ar.safetensors");
+        let nar = src.path().join("x_nar.safetensors");
+        let meta = serde_json::json!({ "alpha": "256.000000", "rank": "128" });
+        write_safetensors(&ar, meta.clone(), &[("yue2.blk.0.attn_output.lokr_w1", b"ab"), ("yue2.blk.0.attn_output.lokr_w2_a", b"cdef")]);
+        write_safetensors(&nar, meta, &[("yue2.blk.27.nar_ffn_gate.lokr_w1", b"gh")]);
+        let pair = import_lora_pair(root.path().to_str().unwrap(), &ar, &nar, "x", "t").unwrap();
+
+        let mut file = fs::File::open(&pair.ar_path).unwrap();
+        let (header, start) = read_safetensors_header(&mut file).unwrap();
+        let bytes = fs::read(&pair.ar_path).unwrap();
+        let slice = |name: &str| {
+            let at = |i: usize| header[name]["data_offsets"][i].as_u64().unwrap() as usize + start as usize;
+            bytes[at(0)..at(1)].to_vec()
+        };
+        assert_eq!(slice("model.layers.0.self_attn.o_proj.lokr_w1"), b"ab");
+        assert_eq!(slice("model.layers.0.self_attn.o_proj.lokr_w2_a"), b"cdef");
+        assert_eq!(slice("model.layers.0.self_attn.o_proj.alpha"), 256f32.to_le_bytes());
+        assert_eq!(header["__metadata__"]["rank"], "128");
+        let (nar_header, _) = read_safetensors_header(&mut fs::File::open(&pair.nar_path).unwrap()).unwrap();
+        assert!(nar_header.contains_key("model.layers.27.nar_mlp.gate_proj.lokr_w1"));
+        // 已经是引擎布局的文件不再改动；源文件保持原样，续训仍可使用
+        assert!(!convert_trainer_weights(Path::new(&pair.ar_path), Path::new(&pair.ar_path)).unwrap());
+        assert!(String::from_utf8_lossy(&fs::read(&ar).unwrap()).contains("yue2.blk.0.attn_output"));
+    }
+
+    #[test]
+    fn library_scan_upgrades_older_trainer_weights() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = loras_dir(root.path().to_str().unwrap());
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("old_ar.safetensors");
+        write_safetensors(&file, serde_json::json!({ "alpha": "64" }), &[("yue2.blk.1.attn_q.lora_A", b"ab")]);
+        list_loras(root.path().to_str().unwrap()).unwrap();
+        let (header, _) = read_safetensors_header(&mut fs::File::open(&file).unwrap()).unwrap();
+        assert!(header.contains_key("model.layers.1.self_attn.q_proj.lora_A"));
+        assert!(header.contains_key("model.layers.1.self_attn.q_proj.alpha"));
     }
 
     #[test]

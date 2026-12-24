@@ -4,6 +4,11 @@ import * as React from "react";
 import { FloatingPopover } from "./floating-popover";
 import { cn } from "@/lib/utils";
 
+// 普通下拉与可搜索下拉共用这些尺寸和 studio.css 里的 .ui-option，两种外观必须一致
+const OPTIONS_GAP = 4;
+const OPTIONS_MAX_HEIGHT = 360;
+const OPTIONS_PANEL = "overflow-hidden rounded-[10px] border border-border bg-raised";
+
 export const Select = SelectPrimitive.Root;
 export const SelectGroup = SelectPrimitive.Group;
 export const SelectValue = SelectPrimitive.Value;
@@ -15,14 +20,14 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex min-h-[34px] w-full items-center justify-between gap-2 rounded-[6px] border border-input bg-card px-[9px] py-[7px] text-left text-foreground outline-none hover:bg-card focus-visible:border-primary disabled:opacity-50 data-[placeholder]:text-muted-foreground",
+      "ui-field group flex min-h-[34px] w-full items-center justify-between gap-2 rounded-[8px] border border-input bg-card px-2.5 py-[6px] text-[13px] text-left text-foreground hover:bg-card disabled:opacity-50 data-[placeholder]:text-muted-foreground",
       className,
     )}
     {...props}
   >
     {children}
     <SelectPrimitive.Icon asChild>
-      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+      <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
     </SelectPrimitive.Icon>
   </SelectPrimitive.Trigger>
 ));
@@ -37,15 +42,12 @@ export const SelectContent = React.forwardRef<
       ref={ref}
       position={position}
       collisionPadding={8}
-      sideOffset={4}
-      className={cn(
-        "z-[80] max-h-[min(320px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[8px] border border-border bg-card text-foreground shadow-md",
-        position === "popper" && "translate-y-1",
-        className,
-      )}
+      sideOffset={OPTIONS_GAP}
+      style={{ maxHeight: `min(${OPTIONS_MAX_HEIGHT}px, var(--radix-select-content-available-height))` }}
+      className={cn("z-[80] flex min-w-[var(--radix-select-trigger-width)] flex-col text-foreground shadow-lg", OPTIONS_PANEL, className)}
       {...props}
     >
-      <SelectPrimitive.Viewport className="tool-scroll max-h-[min(320px,var(--radix-select-content-available-height))] p-1">
+      <SelectPrimitive.Viewport className="tool-scroll min-h-0 flex-1 p-1">
         {children}
       </SelectPrimitive.Viewport>
     </SelectPrimitive.Content>
@@ -58,31 +60,31 @@ export interface SelectBadge {
   tone?: "success" | "muted";
 }
 
-function OptionBadge({ badge }: { badge: SelectBadge }) {
-  return <span className={cn("ml-auto inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] leading-4",
-    badge.tone === "success" ? "bg-[#ecfdf3] text-success" : "bg-muted text-muted-foreground")}>
-    {badge.tone === "success" && <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />}
-    {badge.label}
-  </span>;
+/** 安装状态等小标签。底色半透明，叠在悬停、选中的行上也分得清 */
+export function OptionBadge({ badge }: { badge: SelectBadge }) {
+  return <span className={cn("ui-tag", badge.tone === "success" && "is-success")}>{badge.label}</span>;
+}
+
+function OptionExtras({ item }: { item: Pick<SelectOption, "badge" | "meta"> }) {
+  return (
+    <>
+      {item.meta && <span className="ui-option-meta">{item.meta}</span>}
+      {item.badge && <OptionBadge badge={item.badge} />}
+    </>
+  );
 }
 
 export const SelectItem = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Item>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item> & { badge?: SelectBadge }
->(({ className, children, badge, ...props }, ref) => (
-  <SelectPrimitive.Item
-    ref={ref}
-    className={cn(
-      "relative flex min-h-[32px] cursor-default select-none items-center gap-3 rounded-[6px] py-1 pl-2 pr-8 outline-none focus:bg-accent focus:text-accent-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
-      className,
-    )}
-    {...props}
-  >
-    <SelectPrimitive.ItemText className="min-w-0 flex-1 truncate">{children}</SelectPrimitive.ItemText>
-    {badge && <OptionBadge badge={badge} />}
-    <SelectPrimitive.ItemIndicator className="absolute right-2 flex size-4 items-center justify-center">
-      <Check className="size-3.5" />
-    </SelectPrimitive.ItemIndicator>
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Item> & Pick<SelectOption, "badge" | "description" | "meta">
+>(({ className, children, badge, description, meta, ...props }, ref) => (
+  <SelectPrimitive.Item ref={ref} className={cn("ui-option", className)} {...props}>
+    <span className="ui-option-copy">
+      <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
+      {description && <em>{description}</em>}
+    </span>
+    <OptionExtras item={{ badge, meta }} />
+    <SelectPrimitive.ItemIndicator className="ui-option-check"><Check /></SelectPrimitive.ItemIndicator>
   </SelectPrimitive.Item>
 ));
 SelectItem.displayName = SelectPrimitive.Item.displayName;
@@ -123,14 +125,14 @@ export function AppSelect(props: AppSelectProps) {
     <Select value={value} onValueChange={(next) => props.onValueChange(next === EMPTY ? "" : next)} disabled={props.disabled}>
       <SelectTrigger id={props.id} className={cn("min-w-0 [&>span:first-child]:min-w-0 [&>span:first-child]:truncate", props.className)} aria-label={props.placeholder}>
         <SelectValue placeholder={props.placeholder} />
-        {selected?.badge && <OptionBadge badge={selected.badge} />}
+        {selected?.badge && <span className="ml-auto flex shrink-0"><OptionBadge badge={selected.badge} /></span>}
       </SelectTrigger>
       <SelectContent>
         {props.allowEmpty && <SelectItem value={EMPTY}>{props.emptyLabel ?? "不使用"}</SelectItem>}
         {props.items
           .filter((item) => item.value)
           .map((item) => (
-            <SelectItem key={item.value} value={item.value} textValue={item.label} badge={item.badge}>
+            <SelectItem key={item.value} value={item.value} textValue={item.label} badge={item.badge} description={item.description} meta={item.meta}>
               {item.label}
             </SelectItem>
           ))}
@@ -149,6 +151,8 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
   const rowRefs = React.useRef(new Map<number, HTMLButtonElement>());
 
   const selected = props.items.find((item) => item.value === props.value);
+  // 展开后输入框用来打字，标签只在收起时显示，和普通下拉一致
+  const closedBadge = open ? undefined : selected?.badge;
   const keyword = query.trim().toLowerCase();
 
   const options: SelectOption[] = React.useMemo(() => {
@@ -181,7 +185,7 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
   return (
     <div ref={rootRef} className={cn("relative", props.className)}>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-[9px] top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+        {open && <Search className="pointer-events-none absolute left-[10px] top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />}
         <input
           id={props.id}
           ref={inputRef}
@@ -189,7 +193,10 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
           aria-expanded={open}
           aria-label={props.placeholder}
           disabled={props.disabled}
-          className="flex min-h-[34px] w-full items-center rounded-[6px] border border-input bg-card pl-[26px] pr-7 text-left text-foreground outline-none placeholder:text-muted-foreground hover:bg-card focus:border-primary disabled:opacity-50"
+          className={cn(
+            "ui-field flex min-h-[34px] w-full items-center truncate rounded-[8px] border border-input bg-card px-2.5 py-[6px] text-left text-[13px] text-foreground placeholder:text-muted-foreground hover:bg-card disabled:opacity-50",
+            open ? "pl-[31px] pr-8" : closedBadge ? "cursor-pointer pr-[88px]" : "cursor-pointer pr-8",
+          )}
           value={open ? query : (selected?.label ?? "")}
           placeholder={open ? "输入关键词过滤…" : (props.placeholder ?? "点击选择")}
           onFocus={() => {
@@ -226,11 +233,12 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
             }
           }}
         />
+        {closedBadge && <span className="pointer-events-none absolute right-8 top-1/2 flex -translate-y-1/2"><OptionBadge badge={closedBadge} /></span>}
         <button
           type="button"
           tabIndex={-1}
           aria-label="展开选项"
-          className="absolute right-1 top-1/2 flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:bg-soft"
+          className="absolute right-[5px] top-1/2 flex size-6 -translate-y-1/2 items-center justify-center text-muted-foreground"
           onClick={() => {
             if (open) close();
             else inputRef.current?.focus();
@@ -239,12 +247,14 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
           <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
         </button>
       </div>
-      <FloatingPopover open={open} anchor={rootRef.current} onClose={close} gap={4}>
-          <div className="tool-scroll min-h-0 flex-1 p-1">
-            {options.length === 0 ? (
-              <p className="px-2 py-3 text-center text-[12px] text-muted-foreground">无匹配项</p>
-            ) : (
-              options.map((item, index) => (
+      <FloatingPopover open={open} anchor={rootRef.current} onClose={close} gap={OPTIONS_GAP} maxHeight={OPTIONS_MAX_HEIGHT} className={OPTIONS_PANEL}>
+        <div className="tool-scroll min-h-0 flex-1 py-1 pl-1 [scrollbar-gutter:stable]" role="listbox" aria-label={props.placeholder}>
+          {options.length === 0 ? (
+            <p className="px-2 py-3 text-center text-[12px] text-muted-foreground">无匹配项</p>
+          ) : (
+            options.map((item, index) => {
+              const checked = item.value === props.value;
+              return (
                 <button
                   key={item.value}
                   ref={(node) => {
@@ -252,47 +262,25 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
                     else rowRefs.current.delete(index);
                   }}
                   type="button"
-                  className={cn(
-                    "flex w-full items-center gap-2.5 rounded-[6px] border-0 bg-transparent px-2 py-1.5 text-left text-foreground outline-none",
-                    item.description ? "min-h-[42px] items-center" : "min-h-[32px]",
-                    index === highlight && "bg-accent",
-                    item.value === props.value && "text-primary",
-                  )}
+                  role="option"
+                  aria-selected={checked}
+                  className="ui-option"
+                  data-state={checked ? "checked" : "unchecked"}
+                  data-highlighted={index === highlight ? "" : undefined}
                   onPointerEnter={() => setHighlight(index)}
                   onClick={() => select(item.value)}
                 >
-                  {item.description ? (
-                    <>
-                      <span
-                        className={cn(
-                          "size-1.5 shrink-0 rounded-full",
-                          item.badge?.tone === "success" ? "bg-success shadow-[0_0_0_2.5px_rgba(23,163,110,0.15)]" : "bg-[#c4ccd8]",
-                        )}
-                        aria-hidden="true"
-                      />
-                      <span className="grid min-w-0 flex-1 gap-0.5">
-                        <span className={cn("truncate text-[13px] leading-snug", item.value === props.value && "font-medium")}>
-                          {item.label}
-                        </span>
-                        <span className="truncate text-[11px] leading-snug text-muted-foreground">{item.description}</span>
-                      </span>
-                      {item.meta && (
-                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{item.meta}</span>
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      <span className={cn("min-w-0 flex-1 truncate text-[13px]", item.value === props.value && "font-medium")}>
-                        {item.label}
-                      </span>
-                      {item.badge && <OptionBadge badge={item.badge} />}
-                    </>
-                  )}
-                  {item.value === props.value && <Check className="size-3.5 shrink-0" />}
+                  <span className="ui-option-copy">
+                    <span>{item.label}</span>
+                    {item.description && <em>{item.description}</em>}
+                  </span>
+                  <OptionExtras item={item} />
+                  {checked && <span className="ui-option-check"><Check /></span>}
                 </button>
-              ))
-            )}
-          </div>
+              );
+            })
+          )}
+        </div>
       </FloatingPopover>
     </div>
   );

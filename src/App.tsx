@@ -1,26 +1,37 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ArrowLeft, AudioLines, Boxes, Clapperboard, Cpu, Layers, Music2, Settings2, SlidersHorizontal, Speech, UsersRound } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Bot, FolderOpen, Keyboard, Moon, PanelLeft, Play, Power, Square, Zap } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AIChatPanel } from "@/components/AIChatPanel";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import { ResolvePage } from "@/pages/ResolvePage";
-import { VoiceLabPage, type VoiceLabSeed } from "@/pages/VoiceLabPage";
+import { CommandPalette, type Command } from "@/components/shell/CommandPalette";
+import { ShortcutsDialog } from "@/components/shell/ShortcutsDialog";
+import { Sidebar } from "@/components/shell/Sidebar";
+import { TransportBar } from "@/components/shell/TransportBar";
 import { Titlebar } from "@/components/Titlebar";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { loadHistory, saveHistory } from "@/lib/db";
-import { stopAudio } from "@/lib/audioPlayback";
+import { summarizeWarnings } from "@/lib/taskWarnings";
+import { VOICES_CHANGED_EVENT } from "@/lib/aiTools";
+import { AppActionsContext, type AppActions, type SendPayload } from "@/lib/appActions";
 import { packageById } from "@/lib/catalog";
+import { loadHistory, saveHistory } from "@/lib/db";
 import { unloadAll } from "@/lib/engineApi";
 import { enqueueEngineInstall, SETTINGS_CHANGED_EVENT } from "@/lib/engineInstall";
 import { beginOperation, reportFault } from "@/lib/faults";
 import { executeAudio, executeMusic, executeSfx, executeSpeech, replayKind } from "@/lib/jobs";
-import { VOICES_CHANGED_EVENT } from "@/lib/aiTools";
-import { enqueueModelDownload } from "@/lib/modelDownloads";
-import { newCardTake, normalizeVoiceLanguage } from "@/lib/voiceCard";
+import { AUDIO_TOOLS, kindMeta } from "@/lib/kinds";
+import { isPlayableWork, workTitle, workTracks } from "@/lib/library";
 import { useMcpBridge } from "@/lib/mcpBridge";
+import { enqueueModelDownload } from "@/lib/modelDownloads";
 import { AppError, isCancelled, isFault, native, onEvent } from "@/lib/native";
+import { NAV_ITEMS, navItem, normalizePage, pageForDigit, SETTINGS_ITEM, shortcutOf } from "@/lib/nav";
+import { notify } from "@/lib/notify";
+import { player } from "@/lib/player";
 import { queue } from "@/lib/queue";
+import type { SendTarget } from "@/lib/sendTo";
+import { SETTINGS_SECTIONS, type SettingsSectionId } from "@/lib/settingsSections";
+import { isTaskActive } from "@/lib/taskResults";
+import { setAppearance, toggleTheme, useAppearance } from "@/lib/theme";
 import type {
   AppTask,
   AudioTool,
@@ -36,39 +47,44 @@ import type {
   SyncedLyricsData,
   VoiceEntry,
 } from "@/lib/types";
-import { AudioPage } from "@/pages/AudioPage";
-import { LoraPage, type MusicLoraSeed } from "@/pages/LoraPage";
-import { ModelsPage } from "@/pages/ModelsPage";
-import { MusicPage } from "@/pages/MusicPage";
-import { SETTINGS_SECTIONS, SettingsPage, type SettingsSectionId } from "@/pages/SettingsPage";
-import { SfxPage } from "@/pages/SfxPage";
-import { SpeechPage } from "@/pages/SpeechPage";
-import { VoicesPage } from "@/pages/VoicesPage";
+import { newCardTake, normalizeVoiceLanguage } from "@/lib/voiceCard";
+import { syncEngineCatalog, useCatalogVersion } from "@/lib/engineCatalog";
+import type { MusicLoraSeed } from "@/pages/LoraPage";
+import type { VoiceLabSeed } from "@/pages/VoiceLabPage";
 
-const NAV: { id: PageId; label: string; icon: typeof Speech }[] = [
-  { id: "speech", label: "语音创作", icon: Speech },
-  { id: "voicelab", label: "音色制作", icon: Layers },
-  { id: "voices", label: "音色库", icon: UsersRound },
-  { id: "sfx", label: "音效创作", icon: AudioLines },
-  { id: "audio", label: "音频处理", icon: SlidersHorizontal },
-  { id: "music", label: "音乐创作", icon: Music2 },
-  { id: "lora", label: "LoRA 训练", icon: Cpu },
-  { id: "davinci", label: "达芬奇", icon: Clapperboard },
-  { id: "models", label: "模型管理", icon: Boxes },
-];
-
-const TITLES: Record<PageId, [string, string]> = {
-  speech: ["语音创作", "用内置、角色卡或声音设计让文字开口"],
-  voicelab: ["音色制作", "角色声音工作室 · 同一角色支持多国语种与多段语气"],
-  voices: ["音色库", "角色声音卡档案 · 按语种与语气统一管理"],
-  sfx: ["音效创作", "生成开门、打雷、环境氛围与视频拟音音效"],
-  audio: ["音频处理", "转录、转换与修复你的音频"],
-  music: ["音乐创作", "用描述与歌词创作音乐"],
-  lora: ["LoRA 训练", "数据集自动打标 · 零 Python 原生联合训练 YuE2 LoRA · 管理本地适配器库"],
-  davinci: ["达芬奇联动", "连接时间线，生成字幕与分离人声"],
-  models: ["模型管理", "查找和管理适合当前任务的模型"],
-  settings: ["设置", "安装、存储与 Windows 后台运行"],
+const loaders = {
+  home: () => import("@/pages/HomePage"),
+  library: () => import("@/pages/LibraryPage"),
+  speech: () => import("@/pages/SpeechPage"),
+  music: () => import("@/pages/MusicPage"),
+  sfx: () => import("@/pages/SfxPage"),
+  audio: () => import("@/pages/AudioPage"),
+  voices: () => import("@/pages/VoicesPage"),
+  voicelab: () => import("@/pages/VoiceLabPage"),
+  lora: () => import("@/pages/LoraPage"),
+  davinci: () => import("@/pages/ResolvePage"),
+  models: () => import("@/pages/ModelsPage"),
+  settings: () => import("@/pages/SettingsPage"),
 };
+const HomePage = lazy(() => loaders.home().then((m) => ({ default: m.HomePage })));
+const LibraryPage = lazy(() => loaders.library().then((m) => ({ default: m.LibraryPage })));
+const SpeechPage = lazy(() => loaders.speech().then((m) => ({ default: m.SpeechPage })));
+const MusicPage = lazy(() => loaders.music().then((m) => ({ default: m.MusicPage })));
+const SfxPage = lazy(() => loaders.sfx().then((m) => ({ default: m.SfxPage })));
+const AudioPage = lazy(() => loaders.audio().then((m) => ({ default: m.AudioPage })));
+const VoicesPage = lazy(() => loaders.voices().then((m) => ({ default: m.VoicesPage })));
+const VoiceLabPage = lazy(() => loaders.voicelab().then((m) => ({ default: m.VoiceLabPage })));
+const LoraPage = lazy(() => loaders.lora().then((m) => ({ default: m.LoraPage })));
+const ResolvePage = lazy(() => loaders.davinci().then((m) => ({ default: m.ResolvePage })));
+const ModelsPage = lazy(() => loaders.models().then((m) => ({ default: m.ModelsPage })));
+const SettingsPage = lazy(() => loaders.settings().then((m) => ({ default: m.SettingsPage })));
+
+/** 首屏只解析当前页，其余页面等空闲了再预取，切换时就不会有空白。 */
+function preloadPages() {
+  void (async () => {
+    for (const load of Object.values(loaders)) await load();
+  })().catch(() => undefined);
+}
 
 /** 音色卡制作已独立成页，旧配置里的 clone 模式回退到文字配音。 */
 function normalizeSpeechMode(mode: string | undefined | null): SpeechMode {
@@ -84,12 +100,18 @@ function show_main_if_hidden() {
 export default function App() {
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<Settings | null>(null);
+  // 装了新引擎或切换版本后，模型列表跟着更新
+  useCatalogVersion();
+  const activeEngine = settings?.engine.activeVersionDir;
+  useEffect(() => {
+    if (activeEngine != null) void syncEngineCatalog();
+  }, [activeEngine]);
   const [status, setStatus] = useState<ServiceStatus | null>(null);
   const [probe, setProbe] = useState<EngineProbe | null>(null);
   const [hardware, setHardware] = useState<HardwareInfo | null>(null);
   const [sample, setSample] = useState<ResourceSample | null>(null);
-  const [page, setPage] = useState<PageId>("speech");
-  const prevPageRef = useRef<PageId>("speech");
+  const [page, setPage] = useState<PageId>("home");
+  const prevPageRef = useRef<PageId>("home");
   const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("general");
   const [speechMode, setSpeechMode] = useState<SpeechMode>("tts");
   const [voiceLabSeed, setVoiceLabSeed] = useState<VoiceLabSeed | null>(null);
@@ -97,12 +119,14 @@ export default function App() {
   const [loraTrainingRunning, setLoraTrainingRunning] = useState(false);
   const [audioTool, setAudioTool] = useState<AudioTool>("asr");
   const [voices, setVoices] = useState<VoiceEntry[]>([]);
-  const [notice, setNotice] = useState("");
   const [tasks, setTasks] = useState<AppTask[]>([]);
   const [logs, setLogs] = useState<string[]>([]);
   const [progress, setProgress] = useState("");
   const [engineDownloading, setEngineDownloading] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const { compactNav } = useAppearance();
   const [exitPrompt, setExitPrompt] = useState(false);
   const [exitWhenIdle, setExitWhenIdle] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -134,7 +158,8 @@ export default function App() {
 
   const refreshStatus = useCallback(async () => {
     const st = await native.serviceStatus();
-    setStatus(st);
+    // 每 4 秒轮询一次，内容没变就保留旧引用，页面不必跟着重渲染
+    setStatus((prev) => (prev && JSON.stringify(prev) === JSON.stringify(st) ? prev : st));
     if (st.lifecycle === "crashed" && st.owned) {
       const key = st.lastError || "crashed";
       if (crashedRef.current !== key) {
@@ -156,9 +181,9 @@ export default function App() {
     try {
       const list = await native.listVoices();
       setVoices(list.voices);
-      if (list.warning) setNotice(list.warning);
+      if (list.warning) notify(list.warning);
     } catch (err) {
-      if (err instanceof AppError) setNotice(err.message);
+      if (err instanceof AppError) notify(err.message);
     }
   }, []);
 
@@ -168,6 +193,14 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === " " && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey && !e.repeat) {
+        // 焦点在按钮、输入框等控件上时，空格归控件自己用
+        const target = e.target instanceof Element ? e.target : null;
+        if (!player.getState().track || target?.closest("button, a, input, textarea, select, summary, [role], [contenteditable='true']")) return;
+        e.preventDefault();
+        player.toggle();
+        return;
+      }
       if (!(e.ctrlKey || e.metaKey)) return;
       if (e.altKey) {
         if (!diagnostics) return;
@@ -196,37 +229,39 @@ export default function App() {
         }
         return;
       }
-      if (e.key === ",") {
-        e.preventDefault();
-        setPage("settings");
+      const key = e.key.toLowerCase();
+      if (e.shiftKey) {
+        if (key === "q") {
+          e.preventDefault();
+          void tryExit(false);
+        }
         return;
       }
-      if (e.shiftKey && (e.key === "Q" || e.key === "q")) {
-        e.preventDefault();
-        void tryExit(false);
-        return;
-      }
-      const map: Record<string, PageId> = {
-        "1": "speech",
-        "2": "voices",
-        "3": "audio",
-        "4": "music",
-        "5": "lora",
-        "6": "models",
-      };
-      const next = map[e.key];
-      if (next) {
-        e.preventDefault();
-        setPage(next);
-      }
+      const next = pageForDigit(e.key);
+      if (next) setPage(next);
+      else if (key === ",") setPage("settings");
+      else if (key === "k") setPaletteOpen((open) => !open);
+      else if (key === "b") setAppearance({ compactNav: !compactNav });
+      else if (key === "j") setAiOpen((open) => !open);
+      else if (key === "/") setShortcutsOpen((open) => !open);
+      else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [diagnostics]);
+  }, [diagnostics, compactNav]);
 
   useEffect(() => {
-    let unsubs: Array<() => void> = [];
-    const onReleaseWarning = (event: Event) => setNotice((event as CustomEvent<string>).detail);
+    let disposed = false;
+    const unsubs: Array<() => void> = [];
+    // 监听是异步注册的：若在注册完成前就卸载（严格模式、热更新），要立刻退订，否则事件会被处理两次
+    const keep = (registration: Promise<() => void>) => {
+      void registration.then((off) => {
+        if (disposed) off();
+        else unsubs.push(off);
+      }).catch(() => undefined);
+    };
+    const onReleaseWarning = (event: Event) => notify((event as CustomEvent<string>).detail);
     window.addEventListener("model-release-warning", onReleaseWarning);
     void (async () => {
       try {
@@ -238,22 +273,20 @@ export default function App() {
         setSettings(s);
         setHardware(hw);
         setDiagnostics(diag);
-        if (!s.engine.activeVersionDir) {
-          setPage("settings");
-          setSettingsSection("engine");
-        } else {
-          setPage(s.lastPage || "speech");
-        }
+        // 引擎还没装好时先看工作台，那里有安装步骤；之后回到上次离开的页面
+        setPage(s.engine.activeVersionDir ? normalizePage(s.lastPage) : "home");
         setSpeechMode(normalizeSpeechMode(s.lastSpeechMode));
         setAudioTool(s.lastAudioTool || "asr");
         if (s.closeToTray && !s.closeHintShown) {
-          setNotice("关闭窗口会隐藏到托盘。从托盘选择退出才会停止本软件启动的服务。");
+          notify("关闭窗口会隐藏到托盘。从托盘选择退出才会停止本软件启动的服务。");
           void persist({ ...s, closeHintShown: true });
         }
         try {
           const history = await loadHistory();
           queue.restore(history);
-          for (const t of history) await saveHistory(t);
+          // 只写回被改动的（上次退出时中断的任务），不必每次启动重写整份历史
+          const before = new Set(history);
+          await Promise.all(queue.list().filter((task) => !before.has(task)).map(saveHistory));
         } catch (err) {
           reportFault({
             message: err instanceof Error ? err.message : "历史记录储存不可用，当前会话不会持久化任务",
@@ -274,46 +307,44 @@ export default function App() {
           void native.startService().then(setStatus).catch(handleOp);
         }
         setReady(true);
+        window.setTimeout(preloadPages, 1200);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         setBootError(message);
         reportFault({ message: `初始化失败：${message}`, stack: err instanceof Error ? err.stack : undefined });
       }
     })();
-    void onEvent<string>("engine-log", (line) => setLogs((prev) => [...prev.slice(-400), line])).then((u) => unsubs.push(u));
-    void onEvent<{ stage: string; downloaded: number; total: number; message: string }>("engine-progress", (p) => {
+    keep(onEvent<string>("engine-log", (line) => setLogs((prev) => [...prev.slice(-400), line])));
+    keep(onEvent<{ stage: string; downloaded: number; total: number; message: string }>("engine-progress", (p) => {
       setProgress(`${p.message} ${p.total ? Math.round((p.downloaded / p.total) * 100) : ""}`.trim());
       setEngineDownloading(p.stage !== "ready");
-    }).then((u) => unsubs.push(u));
-    void onEvent<string>("navigate", (p) => setPage(p as PageId)).then((u) => unsubs.push(u));
+    }));
+    keep(onEvent<string>("navigate", (p) => setPage(normalizePage(p))));
     void native.loraTrainStatus().then((snap) => setLoraTrainingRunning(snap.status === "running")).catch(() => undefined);
-    void onEvent<LoraTrainSnapshot>("lora-train-update", (snap) => setLoraTrainingRunning(snap.status === "running")).then((u) => unsubs.push(u));
-    void onEvent<null>("toggle-ai", () => setAiOpen((open) => !open)).then((u) => unsubs.push(u));
-    void onEvent<string>("tray-action", (action) => {
+    keep(onEvent<LoraTrainSnapshot>("lora-train-update", (snap) => setLoraTrainingRunning(snap.status === "running")));
+    keep(onEvent<null>("toggle-ai", () => setAiOpen((open) => !open)));
+    keep(onEvent<string>("tray-action", (action) => {
       if (action === "start") void native.startService().then(setStatus).catch(handleOp);
       if (action === "stop") void native.stopService().then(setStatus).catch(handleOp);
       if (action === "unload") void unloadAll().catch(handleOp);
       if (action === "exit") void tryExit(false);
-    }).then((u) => unsubs.push(u));
-    void onEvent<{ message: string; details?: string; code?: string }>("native-fault", (p) => {
+    }));
+    keep(onEvent<{ message: string; details?: string; code?: string }>("native-fault", (p) => {
       reportFault({ message: p.message, details: p.details, source: "native", code: p.code });
-    }).then((u) => unsubs.push(u));
-    // 独立音乐播放器子窗口回传同步歌词/翻译、缺失模型下载请求与音频互斥事件
-    void onEvent<{ id?: string; lyricSync?: SyncedLyricsData; warnings?: string[] }>("music-task-updated", (p) => {
+    }));
+    // 独立音乐播放器子窗口回传同步歌词/翻译与缺失模型下载请求
+    keep(onEvent<{ id?: string; lyricSync?: SyncedLyricsData; warnings?: string[] }>("music-task-updated", (p) => {
       if (!p?.id) return;
       const patch: Partial<AppTask> = {};
       if (p.lyricSync) patch.lyricSync = p.lyricSync;
       if (Array.isArray(p.warnings)) patch.warnings = p.warnings.length ? p.warnings : undefined;
       if (Object.keys(patch).length) queue.update(p.id, patch);
-    }).then((u) => unsubs.push(u));
-    void onEvent<{ packageId?: string }>("music-player-need-model", (p) => {
+    }));
+    keep(onEvent<{ packageId?: string }>("music-player-need-model", (p) => {
       if (!p?.packageId) return;
       show_main_if_hidden();
       setMissingModelId(p.packageId);
-    }).then((u) => unsubs.push(u));
-    void onEvent<{ source?: string }>("audio-stop-others", (p) => {
-      if (p?.source && p.source !== "main") stopAudio();
-    }).then((u) => unsubs.push(u));
+    }));
     const win = getCurrentWindow();
     const savePos = async () => {
       if (await win.isMinimized()) return;
@@ -328,8 +359,8 @@ export default function App() {
       if (width < 400 || height < 300 || x <= -10000 || y <= -10000) return;
       await native.saveWindowState({ x, y, width, height, maximized });
     };
-    void win.onResized(() => void savePos()).then((u) => unsubs.push(u));
-    void win.onMoved(() => void savePos()).then((u) => unsubs.push(u));
+    keep(win.onResized(() => void savePos()));
+    keep(win.onMoved(() => void savePos()));
     const onVoicesChanged = () => {
       void refreshVoices();
     };
@@ -344,6 +375,7 @@ export default function App() {
     window.addEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
     const timer = window.setInterval(() => void refreshStatus().catch(() => undefined), 4000);
     return () => {
+      disposed = true;
       window.removeEventListener("model-release-warning", onReleaseWarning);
       window.removeEventListener(VOICES_CHANGED_EVENT, onVoicesChanged);
       window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettingsChanged);
@@ -374,15 +406,15 @@ export default function App() {
       reportFault({ message: e.message, details: e.payload.details ?? undefined, source: "native" });
       return;
     }
-    setNotice(err instanceof Error ? err.message : String(err));
+    notify(err instanceof Error ? err.message : String(err));
   }
 
   async function startService() {
     try {
-      setNotice("正在启动引擎服务…");
+      notify("正在启动引擎服务…");
       const st = await native.startService();
       setStatus(st);
-      setNotice(st.healthy ? "服务已就绪" : "服务已启动");
+      notify(st.healthy ? "服务已就绪" : "服务已启动");
       setLogs(await native.engineLogs());
     } catch (err) {
       handleOp(err);
@@ -390,7 +422,8 @@ export default function App() {
     }
   }
 
-  const busy = tasks.some((t) => ["queued", "running", "loading", "saving", "pausing", "cancelling"].includes(t.status));
+  const activeTasks = tasks.filter(isTaskActive);
+  const busy = activeTasks.length > 0;
 
   function reuseTask(task: AppTask) {
     const kind = replayKind(task);
@@ -423,7 +456,7 @@ export default function App() {
     } else if (kind === "music") {
       queue.enqueue("music", title, task.snapshot, (next, signal) =>
         executeMusic(next, signal, settings).then((patch) => {
-          if (patch.warnings?.length) setNotice(`音乐已生成，但有提醒：${patch.warnings.join("；")}`);
+          if (patch.warnings?.length) notify(`音乐已生成，但有提醒：${summarizeWarnings(patch.warnings)}`);
           return patch;
         }),
       );
@@ -432,8 +465,68 @@ export default function App() {
     } else if (kind === "audio") {
       queue.enqueue(task.kind, title, task.snapshot, (next, signal) => executeAudio(next, signal, settings, voices));
     }
-    setNotice("已按原参数重新排队");
+    notify("已按原参数重新排队");
   }
+
+  function openAudioTool(tool: AudioTool) {
+    setAudioTool(tool);
+    setPage("audio");
+  }
+
+  function prefill(payload: ReusePayload) {
+    if (payload.mode) setSpeechMode(payload.mode);
+    if (payload.tool) setAudioTool(payload.tool);
+    setReuse(payload);
+    setPage(payload.page);
+  }
+
+  function chooseVoice(id: string) {
+    setSelectedVoiceId(id);
+    setSpeechMode("tts");
+    setPage("speech");
+    const voice = voices.find((item) => item.id === id);
+    notify(`已选用角色音色「${voice?.displayName || id}」，可按语种与语气克隆`);
+  }
+
+  function sendTo(target: SendTarget, payload: SendPayload) {
+    if (target === "voicecard") {
+      openVoiceLab({ source: payload.path, name: payload.title, promptText: payload.text, language: payload.language });
+      return;
+    }
+    if (target === "cover") {
+      prefill({
+        page: "music",
+        prefill: true,
+        snapshot: { mode: "cover", sourceAudio: payload.path, coverScore: "", coverScoreSource: "", lyricsLineTimings: [], lyricsTimingSource: "" },
+      });
+      notify("已设为翻唱原曲，补上风格和歌词就能生成", "info");
+      return;
+    }
+    prefill({ page: "audio", tool: target, prefill: true, snapshot: { file: payload.path, files: [payload.path] } });
+    notify(`已带入「${AUDIO_TOOLS.find((tool) => tool.id === target)?.label}」，确认参数后开始处理`, "info");
+  }
+
+  /** 参考音频或声音设计成品一键带去音色制作，落成正式角色音色卡。 */
+  function openVoiceLab(seed: { source?: string; name?: string; promptText?: string; language?: string }) {
+    if (seed.source) {
+      const fileName = seed.name ?? "";
+      setVoiceLabSeed({
+        mode: "new",
+        name: fileName.replace(/\.[^.]+$/, "").slice(0, 24),
+        takes: [
+          newCardTake({
+            language: normalizeVoiceLanguage(seed.language) || "zh",
+            source: seed.source,
+            name: fileName,
+            tone: "平静",
+            promptText: seed.promptText ?? "",
+          }),
+        ],
+      });
+    }
+    setPage("voicelab");
+  }
+
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
@@ -457,13 +550,27 @@ export default function App() {
     }
   }
 
-  const activeSettingsSection = SETTINGS_SECTIONS.find((item) => item.id === settingsSection) ?? SETTINGS_SECTIONS[0];
-  const title: [string, string] = page === "settings"
-    ? [`设置 · ${activeSettingsSection.label}`, activeSettingsSection.desc]
-    : TITLES[page];
+  function openSettings(section: SettingsSectionId) {
+    setSettingsSection(section);
+    setPage("settings");
+  }
+
+  const heading = page === "settings"
+    ? SETTINGS_SECTIONS.find((item) => item.id === settingsSection) ?? SETTINGS_SECTIONS[0]
+    : navItem(page);
+
+  // 放在 ref 里转发，context 的值就能保持不变，历史列表不会因为父级更新而整体重渲染
+  const latestActions = useRef<AppActions>(null!);
+  latestActions.current = { navigate: setPage, reuse: reuseTask, retry: retryTask, sendTo };
+  const actions = useMemo<AppActions>(() => ({
+    navigate: (next) => latestActions.current.navigate(next),
+    reuse: (task) => latestActions.current.reuse(task),
+    retry: (task) => latestActions.current.retry(task),
+    sendTo: (target, payload) => latestActions.current.sendTo(target, payload),
+  }), []);
 
   const shell = useMemo(() => {
-    if (!settings || !status) return null;
+    if (!settings || !status || page === "home" || page === "library") return null;
     if (page === "speech")
       return (
         <SpeechPage
@@ -473,7 +580,7 @@ export default function App() {
           voices={voices}
           selectedVoiceId={selectedVoiceId}
           onSelectedVoiceConsumed={() => setSelectedVoiceId("")}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onBrowseModels={() => setPage("models")}
           onRetry={retryTask}
@@ -481,26 +588,7 @@ export default function App() {
           reuse={reuse}
           onReuseConsumed={() => setReuse(null)}
           onVoicesRefresh={() => void refreshVoices()}
-          onMakeCard={(seed) => {
-            // 临时参考音频或声音设计成品一键带去音色制作，落成正式角色音色卡。
-            if (seed.source) {
-              const fileName = seed.name ?? "";
-              setVoiceLabSeed({
-                mode: "new",
-                name: fileName.replace(/\.[^.]+$/, ""),
-                takes: [
-                  newCardTake({
-                    language: normalizeVoiceLanguage(seed.language) || "zh",
-                    source: seed.source,
-                    name: fileName,
-                    tone: "平静",
-                    promptText: seed.promptText ?? "",
-                  }),
-                ],
-              });
-            }
-            setPage("voicelab");
-          }}
+          onMakeCard={openVoiceLab}
         />
       );
     if (page === "voicelab")
@@ -508,7 +596,7 @@ export default function App() {
         <VoiceLabPage
           settings={settings}
           voices={voices}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onVoicesRefresh={() => void refreshVoices()}
           onGoVoices={() => setPage("voices")}
@@ -526,7 +614,7 @@ export default function App() {
           settings={settings}
           voices={voices}
           onRefresh={() => void refreshVoices()}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onCreateVoice={() => {
             setVoiceLabSeed({ mode: "new" });
@@ -536,21 +624,14 @@ export default function App() {
             setVoiceLabSeed({ mode: "append", appendTo: voiceId });
             setPage("voicelab");
           }}
-          onUse={(id) => {
-            // 「用于创作」= 拿这张角色卡去生成，进文字配音并把音色来源切到音色库。
-            setSelectedVoiceId(id);
-            setSpeechMode("tts");
-            setPage("speech");
-            const voice = voices.find((item) => item.id === id);
-            setNotice(`已选用角色音色「${voice?.displayName || id}」，可按语种与语气克隆`);
-          }}
+          onUse={chooseVoice}
         />
       );
     if (page === "sfx")
       return (
         <SfxPage
           settings={settings}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onRetry={retryTask}
           onReuse={reuseTask}
@@ -565,7 +646,7 @@ export default function App() {
           tool={audioTool}
           onTool={setAudioTool}
           voices={voices}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onRetry={retryTask}
           onReuse={reuseTask}
@@ -577,7 +658,7 @@ export default function App() {
       return (
         <MusicPage
           settings={settings}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onRetry={retryTask}
           onReuse={reuseTask}
@@ -592,7 +673,7 @@ export default function App() {
       return (
         <LoraPage
           settings={settings}
-          onNotice={setNotice}
+          onNotice={notify}
           onNeedModel={setMissingModelId}
           onApplyToMusic={(seed) => {
             setMusicLoraSeed(seed);
@@ -601,9 +682,9 @@ export default function App() {
         />
       );
     if (page === "davinci")
-      return <ResolvePage settings={settings} onNotice={setNotice} onNeedModel={setMissingModelId} />;
+      return <ResolvePage settings={settings} onNotice={notify} onNeedModel={setMissingModelId} />;
     if (page === "models")
-      return <ModelsPage settings={settings} status={status} onNotice={setNotice} onGoSettings={() => setPage("settings")}
+      return <ModelsPage settings={settings} status={status} onNotice={notify} onGoSettings={() => openSettings("storage")}
         focusPackageId={modelFocus} onFocusConsumed={() => setModelFocus("")} />;
     return (
       <SettingsPage
@@ -620,7 +701,7 @@ export default function App() {
         onStart={() => void startService()}
         onStop={() => void native.stopService().then(setStatus).catch(handleOp)}
         onRestart={() => void native.restartService().then(setStatus).catch(handleOp)}
-        onCheckUpdate={() => setNotice("已检查 GitHub 正式版")}
+        onCheckUpdate={() => notify("已检查 GitHub 正式版")}
         onDownloadEngine={(url, dest) => {
           try {
             enqueueEngineInstall({
@@ -632,7 +713,7 @@ export default function App() {
                 setProbe(nextProbe);
                 setSettings(nextSettings);
                 await refreshStatus();
-                setNotice(note);
+                notify(note);
               },
             });
           } catch (err) {
@@ -646,7 +727,7 @@ export default function App() {
             setSettings(s);
             setProbe(s.engine.activeVersionDir ? await native.probe(s.engine.activeVersionDir).catch(() => null) : null);
             await refreshStatus();
-            setNotice("已删除引擎目录");
+            notify("已删除引擎目录");
           } catch (err) {
             handleOp(err);
           }
@@ -655,14 +736,14 @@ export default function App() {
           const dir = await native.pickFolder("选择 audiocpp_server.exe 所在目录");
           if (!dir) return;
           if (busyRef.current) {
-            setNotice("任务进行中，不能切换引擎");
+            notify("任务进行中，不能切换引擎");
             return;
           }
           try {
             const p = await native.activateEngine(dir, busyRef.current);
             setProbe(p);
             setSettings(await native.getSettings());
-            setNotice(`已接入 ${p.version || p.path}`);
+            notify(`已接入 ${p.version || p.path}`);
             await refreshStatus();
           } catch (err) {
             handleOp(err);
@@ -670,14 +751,14 @@ export default function App() {
         }}
         onSwitchEngine={async (dir) => {
           if (busyRef.current) {
-            setNotice("任务进行中，不能切换引擎");
+            notify("任务进行中，不能切换引擎");
             return;
           }
           try {
             const p = await native.activateEngine(dir, busyRef.current);
             setProbe(p);
             setSettings(await native.getSettings());
-            setNotice(`已切换到 ${p.version || p.path}`);
+            notify(`已切换到 ${p.version || p.path}`);
             await refreshStatus();
           } catch (err) {
             handleOp(err);
@@ -687,119 +768,114 @@ export default function App() {
         diagnostics={diagnostics}
       />
     );
-  }, [settings, status, page, settingsSection, speechMode, audioTool, voices, probe, hardware, sample, logs, progress, engineDownloading, persist, refreshVoices, diagnostics, selectedVoiceId, reuse, modelFocus, voiceLabSeed]);
+  }, [settings, status, page, settingsSection, speechMode, audioTool, voices, probe, hardware, sample, logs, progress, engineDownloading, persist, refreshVoices, diagnostics, selectedVoiceId, reuse, modelFocus, voiceLabSeed, musicLoraSeed]);
 
-  if (bootError) {
+  const commands = useMemo<Command[]>(() => {
+    if (!paletteOpen || !status) return [];
+    const works = tasks.filter(isPlayableWork).slice(0, 80);
+    return [
+      ...[...NAV_ITEMS, SETTINGS_ITEM].map((item) => ({
+        id: `page:${item.id}`, group: "前往", label: item.label, hint: item.desc, keywords: item.keywords, icon: item.icon, tone: item.tone,
+        shortcut: shortcutOf(item.id), run: () => setPage(item.id),
+      })),
+      ...AUDIO_TOOLS.map((tool) => ({
+        id: `tool:${tool.id}`, group: "工具", label: tool.label, hint: tool.hint, icon: tool.icon, tone: "audio", run: () => openAudioTool(tool.id),
+      })),
+      { id: "design", group: "工具", label: "声音设计", hint: "用一句描述凭空造一个声音", icon: kindMeta("design").icon, tone: "voice", run: () => { setSpeechMode("design"); setPage("speech"); } },
+      status.healthy
+        ? { id: "engine:stop", group: "操作", label: "停止引擎服务", icon: Square, keywords: "关闭 stop", run: () => void native.stopService().then(setStatus).catch(handleOp) }
+        : { id: "engine:start", group: "操作", label: "启动引擎服务", icon: Play, keywords: "start 开启", run: () => void startService() },
+      { id: "engine:unload", group: "操作", label: "释放已加载的模型", hint: "归还显存", icon: Zap, keywords: "卸载 显存 unload", run: () => void unloadAll().then(() => notify("已释放模型")).catch(handleOp) },
+      { id: "theme", group: "操作", label: "切换明暗主题", icon: Moon, keywords: "深色 浅色 dark light", run: toggleTheme },
+      { id: "nav", group: "操作", label: compactNav ? "展开侧栏" : "收起侧栏", icon: PanelLeft, shortcut: "Ctrl B", run: () => setAppearance({ compactNav: !compactNav }) },
+      { id: "ai", group: "操作", label: aiOpen ? "关闭 AI 助手" : "打开 AI 助手", icon: Bot, shortcut: "Ctrl J", run: () => setAiOpen((open) => !open) },
+      { id: "results", group: "操作", label: "打开结果目录", icon: FolderOpen, keywords: "文件夹", run: () => void native.openPath(settings!.paths.resultsDir).catch(handleOp) },
+      { id: "shortcuts", group: "操作", label: "查看快捷键", icon: Keyboard, shortcut: "Ctrl /", run: () => setShortcutsOpen(true) },
+      { id: "exit", group: "操作", label: "退出 AudioDesk", icon: Power, shortcut: "Ctrl Shift Q", run: () => void tryExit(false) },
+      ...SETTINGS_SECTIONS.map((section) => ({
+        id: `settings:${section.id}`, group: "设置", label: section.label, hint: section.desc, keywords: `设置 ${section.keywords ?? ""}`, icon: section.icon, run: () => openSettings(section.id),
+      })),
+      ...voices.map((voice) => ({
+        id: `voice:${voice.id}`, group: "音色", label: voice.displayName, hint: voice.tags.join(" · ") || "用这个声音配音", icon: navItem("voices").icon, tone: "voice", run: () => chooseVoice(voice.id),
+      })),
+      ...works.map((task) => {
+        const meta = kindMeta(task.kind);
+        const track = workTracks(task)[0];
+        return { id: `work:${task.id}`, group: "作品", label: workTitle(task), hint: `播放${meta.label}`, icon: meta.icon, tone: meta.tone,
+          run: () => player.play({ src: track.url, title: workTitle(task), kind: task.kind, path: track.path }) };
+      }),
+    ];
+  }, [paletteOpen, status, tasks, voices, compactNav, aiOpen, settings]);
+
+  if (bootError || !ready || !settings || !status) {
     return (
-      <div className="flex h-full flex-col">
+      <div className="sd-app">
         <Titlebar />
-        <div className="grid flex-1 place-content-center gap-2 bg-surface p-8 text-center">
-          <p>无法完成初始化</p>
-          <p className="text-[12px] text-muted-foreground">{bootError}</p>
+        <div className="sd-boot">
+          {bootError ? (
+            <>
+              <p>无法完成初始化</p>
+              <p className="max-w-[560px] select-text text-[12px] text-muted-foreground">{bootError}</p>
+              <Button variant="outline" size="sm" onClick={() => window.location.reload()}>重新加载</Button>
+            </>
+          ) : (
+            <><span className="sd-boot-meter" aria-hidden="true"><i /><i /><i /><i /><i /></span><p role="status">正在读取配置与设备信息</p></>
+          )}
         </div>
       </div>
     );
   }
 
-  if (!ready || !settings || !status) {
-    return (
-      <div className="flex h-full flex-col">
-        <Titlebar />
-        <div className="grid flex-1 place-content-center bg-surface text-muted-foreground">正在读取配置与设备信息…</div>
-      </div>
-    );
+  const counts: Partial<Record<PageId, number>> = {};
+  for (const task of activeTasks) {
+    const target = kindMeta(task.kind).page;
+    if (target !== "settings") counts[target] = (counts[target] ?? 0) + 1;
   }
 
   return (
-    <div className="flex h-full flex-col">
-      <Titlebar onToggleAi={() => setAiOpen((open) => !open)} />
+    <AppActionsContext.Provider value={actions}>
+    <div className="sd-app">
+      <Titlebar onToggleAi={() => setAiOpen((open) => !open)} aiOpen={aiOpen} onOpenPalette={() => setPaletteOpen(true)} />
       <ErrorBoundary variant="page">
-      <RenderProbe />
-      <div className="flex min-h-0 flex-1">
-        <nav className="flex w-[170px] shrink-0 flex-col gap-[5px] border-r border-border bg-chrome px-[9px] pb-3 pt-4">
-          {page === "settings" ? (
-            <>
-              <button
-                type="button"
-                className="flex min-h-[36px] items-center gap-2 rounded-[8px] px-3 py-[7px] text-left text-[13px] text-muted-foreground transition-colors hover:bg-[#e9edf2] hover:text-foreground"
-                onClick={() => setPage(prevPageRef.current === "settings" ? "speech" : prevPageRef.current)}
-              >
-                <ArrowLeft className="size-4" />
-                <span>返回工作台</span>
-              </button>
-              <div className="my-1 border-t border-border" />
-              <div className="flex min-h-0 flex-1 flex-col gap-[3px] overflow-y-auto" role="tablist" aria-label="设置分类" aria-orientation="vertical">
-                {SETTINGS_SECTIONS.map((item) => {
-                  const active = settingsSection === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      className={`flex min-h-[36px] items-center rounded-[8px] px-3 py-[7px] text-left text-[13.5px] transition-colors ${
-                        active ? "bg-[#e9edf2] font-medium text-foreground" : "text-secondary hover:bg-[#eef1f5] hover:text-foreground"
-                      }`}
-                      onClick={() => setSettingsSection(item.id)}
-                    >
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-auto border-t border-border pt-3">
-                <p className="px-3 pb-1 text-[12px] text-muted-foreground">AudioDesk 设置</p>
-              </div>
-            </>
-          ) : (
-            <>
-              {NAV.map((item) => {
-                const Icon = item.icon;
-                const active = page === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    aria-current={active ? "page" : undefined}
-                    className={`flex min-h-[39px] items-center gap-2 rounded-[8px] px-3 py-[9px] text-left ${active ? "bg-accent text-[#1b5ecf]" : "text-foreground hover:bg-[#e9edf2]"}`}
-                    onClick={() => setPage(item.id)}
-                  >
-                    <Icon className="size-4" />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    {item.id === "lora" && loraTrainingRunning && (
-                      <span
-                        className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-500"
-                        title="LoRA 训练正在后台运行"
-                      />
-                    )}
-                  </button>
-                );
-              })}
-              <div className="mt-auto border-t border-border pt-3">
-                <button
-                  type="button"
-                  aria-current={undefined}
-                  className="flex min-h-[39px] w-full items-center gap-2 rounded-[8px] px-3 py-[9px] text-left text-foreground hover:bg-[#e9edf2]"
-                  onClick={() => setPage("settings")}
-                >
-                  <Settings2 className="size-4" />
-                  设置
-                </button>
-                <p className="px-3 pb-1 pt-3.5 text-[12px] text-muted-foreground">本地音频工作台</p>
-              </div>
-            </>
-          )}
-        </nav>
-        <div className="flex min-w-0 flex-1 flex-col bg-surface">
-          <div className="flex shrink-0 items-center justify-between gap-3 px-[22px] pt-[21px]">
-            <div className="grid gap-[3px]">
-              <h1 className="text-[18px] font-medium leading-none">{title[0]}</h1>
-              <p className="text-[12px] text-muted-foreground">{title[1]}</p>
-            </div>
+      <div className="sd-body">
+        <Sidebar
+          page={page}
+          settingsSection={settingsSection}
+          onNavigate={setPage}
+          onSettingsSection={setSettingsSection}
+          onLeaveSettings={() => setPage(prevPageRef.current === "settings" ? "home" : prevPageRef.current)}
+          counts={counts}
+          loraRunning={loraTrainingRunning}
+        />
+        <main className="sd-sheet">
+          <header className="sd-page-head">
+            <h1>{heading.label}</h1>
+            <p>{heading.desc}</p>
+          </header>
+          <div className="sd-page">
+            {/* 单页崩溃只影响内容区：导航、任务和播放仍然可用，换页即恢复 */}
+            <ErrorBoundary key={page} variant="page">
+              <RenderProbe />
+              <Suspense fallback={<div className="sd-page-wait" role="status"><div className="sd-boot-meter" aria-hidden="true"><i /><i /><i /><i /><i /></div>正在打开页面</div>}>
+                {page === "home" ? (
+                  <HomePage
+                    settings={settings}
+                    status={status}
+                    hardware={hardware}
+                    tasks={tasks}
+                    voices={voices}
+                    onNavigate={setPage}
+                    onSettings={openSettings}
+                    onAudioTool={openAudioTool}
+                    onUseVoice={chooseVoice}
+                    onPrefill={prefill}
+                    onNotice={notify}
+                  />
+                ) : page === "library" ? <LibraryPage tasks={tasks} onNotice={notify} /> : shell}
+              </Suspense>
+            </ErrorBoundary>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col px-[22px] pb-[21px] pt-[18px]">{shell}</div>
-          {notice && <p className="mx-[22px] mb-2 rounded-[6px] bg-accent px-3 py-[9px] text-[12px] text-[#2459aa]">{notice}</p>}
-        </div>
+        </main>
         {aiOpen && (
           <AIChatPanel
             settings={settings}
@@ -807,21 +883,20 @@ export default function App() {
             onClose={() => setAiOpen(false)}
             onGoSettings={() => {
               setAiOpen(false);
-              setPage("settings");
+              openSettings("ai");
             }}
           />
         )}
       </div>
-      <footer className="flex min-h-8 shrink-0 items-center justify-between gap-2 border-t border-border bg-chrome px-[13px] py-[7px] text-[12px] text-muted-foreground">
-        <button type="button" className="flex min-h-[26px] items-center gap-2 px-1" onClick={() => setPage("settings")}>
-          <span className={`size-1.5 rounded-full ${status.healthy ? "bg-success" : "bg-[#8a94a2]"}`} />
-          {status.healthy ? `服务就绪 · ${status.backend || ""}` : lifecycleFooter(status.lifecycle)}
-        </button>
-        <span>模型按需加载 · 任务结束后自动释放</span>
-        <span className="px-1 tabular-nums">
-          进行中 {tasks.filter((t) => ["queued", "running", "loading", "saving", "pausing", "cancelling"].includes(t.status)).length}
-        </span>
-      </footer>
+      <TransportBar
+        status={status}
+        tasks={tasks}
+        onOpenEngine={() => openSettings("engine")}
+        onStartEngine={() => void startService()}
+        onOpenLibrary={() => setPage("library")}
+      />
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <Dialog open={Boolean(missingModel)} onOpenChange={(open) => { if (!open) setMissingModelId(""); }}>
         <DialogContent>
           <DialogTitle>模型未下载</DialogTitle>
@@ -836,7 +911,7 @@ export default function App() {
                 enqueueModelDownload(missingModel.pkg, settings, status);
                 setModelFocus(missingModel.pkg.id);
                 setMissingModelId("");
-                setNotice("");
+                
                 setPage("models");
               } catch (err) { handleOp(err); }
             }}>下载</Button>
@@ -858,12 +933,12 @@ export default function App() {
               onClick={() => {
                 setExitPrompt(false);
                 setExitWhenIdle(true);
-                setNotice("将在当前任务结束后退出");
+                notify("将在当前任务结束后退出");
               }}
             >
               任务结束后退出
             </Button>
-            <Button variant="outline" onClick={() => void tryExit(true)}>
+            <Button variant="destructive" onClick={() => void tryExit(true)}>
               立即退出
             </Button>
           </div>
@@ -871,6 +946,7 @@ export default function App() {
       </Dialog>
       </ErrorBoundary>
     </div>
+    </AppActionsContext.Provider>
   );
 }
 
@@ -879,7 +955,7 @@ function RenderProbe() {
   useEffect(() => {
     const bump = () => setTick((n) => n + 1);
     window.addEventListener("audiodesk-inject-render", bump);
-    window.addEventListener("audiodesk-inject-storage", () => {
+    const failStorage = () => {
       void loadHistory().catch((err) => {
         reportFault({
           message: err instanceof Error ? err.message : "储存失效",
@@ -887,24 +963,15 @@ function RenderProbe() {
           code: "indexeddb",
         });
       });
-    });
-    return () => window.removeEventListener("audiodesk-inject-render", bump);
+    };
+    window.addEventListener("audiodesk-inject-storage", failStorage);
+    return () => {
+      window.removeEventListener("audiodesk-inject-render", bump);
+      window.removeEventListener("audiodesk-inject-storage", failStorage);
+    };
   }, []);
   if (sessionStorage.getItem("audiodesk.injectRenderError") === "1") {
     throw new Error("受控渲染故障");
   }
   return null;
 }
-
-function lifecycleFooter(v: string) {
-  const map: Record<string, string> = {
-    notInstalled: "引擎未安装",
-    stopped: "服务未启动",
-    starting: "正在启动",
-    ready: "服务就绪",
-    crashed: "服务异常退出",
-    stopping: "正在停止",
-  };
-  return map[v] || v;
-}
-

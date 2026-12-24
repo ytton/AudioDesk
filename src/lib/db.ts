@@ -60,10 +60,11 @@ export async function deleteHistory(id: string) {
   await db.delete("history", id);
 }
 
-export async function loadHistory(limit = 200): Promise<AppTask[]> {
+/** 最近的若干条，外加所有收藏：收藏不会因为记录变多而看不见。 */
+export async function loadHistory(limit = 600): Promise<AppTask[]> {
   const db = await getDb();
   const all = await db.getAllFromIndex("history", "by-created");
-  return all.reverse().slice(0, limit);
+  return all.reverse().filter((task, index) => index < limit || task.favorite);
 }
 
 export async function getPref<T>(key: string, fallback: T): Promise<T> {

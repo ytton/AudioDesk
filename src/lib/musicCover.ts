@@ -2,6 +2,8 @@ import type { ModelFamily } from "./types";
 
 export const SHEETSAGE2_PACKAGE_ID = "sheetsage2_orig";
 export const YUE2_VAE_PACKAGE_ID = "yue2_vae_f16";
+/** audio.cpp 没有收到 yue2.model_gguf 时加载的文件 */
+export const YUE2_DEFAULT_GGUF = "yue2-3b-q8_0.gguf";
 
 function lyricLanguage(lyrics: string): string {
   if (/[\u3040-\u30ff]/.test(lyrics)) return "Japanese";

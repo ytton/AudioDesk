@@ -1,6 +1,8 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
+import { ModelCredit } from "@/components/ModelCredit";
 import { Button } from "@/components/ui/button";
+import { AppearanceSettings } from "@/components/AppearanceSettings";
 import { AiSettingsSection } from "@/components/AiSettingsSection";
 import { DefaultModelsSettings } from "@/components/DefaultModelsSettings";
 import { McpSettingsSection } from "@/components/McpSettingsSection";
@@ -12,19 +14,8 @@ import { native } from "@/lib/native";
 import { unloadAll } from "@/lib/engineApi";
 import { engineVersionKey, pickEngineUpdateDest } from "@/lib/engineUpdate";
 import { beginOperation, formatFaultCopy, subscribeFaults, type FaultRecord } from "@/lib/faults";
+import type { SettingsSectionId } from "@/lib/settingsSections";
 import type { EngineProbe, EngineRelease, HardwareInfo, ResourceSample, ServiceStatus, Settings } from "@/lib/types";
-
-export type SettingsSectionId = "general" | "engine" | "storage" | "models" | "ai" | "mcp" | "logs";
-
-export const SETTINGS_SECTIONS: { id: SettingsSectionId; label: string; desc: string }[] = [
-  { id: "general", label: "常规", desc: "启动行为、托盘驻留与桌面通知" },
-  { id: "engine", label: "引擎与服务", desc: "audio.cpp 安装、服务启停与硬件资源" },
-  { id: "storage", label: "目录与存储", desc: "引擎、模型、结果与共享音色存储路径" },
-  { id: "models", label: "默认模型", desc: "各创作与处理页面的默认模型及量化" },
-  { id: "ai", label: "AI 助手", desc: "内置对话模型接口、推理与工具开关" },
-  { id: "mcp", label: "MCP 服务", desc: "本地 HTTP MCP 接口与临时公网隧道" },
-  { id: "logs", label: "日志与诊断", desc: "引擎运行日志、故障记录与版本信息" },
-];
 
 export function SettingsPage(props: {
   section: SettingsSectionId;
@@ -89,11 +80,10 @@ export function SettingsPage(props: {
     <div className="tool-scroll min-h-0 flex-1 pr-2">
       <div className="max-w-[820px]">
       {s.configWarning && (
-        <p className="mb-3 rounded-[6px] bg-[#fff6eb] px-3 py-2 text-[12px] text-warning">{s.configWarning}</p>
+        <p className="mb-3 rounded-[6px] bg-warning-soft px-3 py-2 text-[12px] text-warning">{s.configWarning}</p>
       )}
       {props.section === "general" && (
       <section className="ad-panel ad-setting-block">
-        <h3 className="mb-3 text-[14px] font-medium">常规</h3>
         <Row label="开机自启动" desc="登录 Windows 后启动当前用户的 AudioDesk">
           <Switch checked={s.autoStart} onCheckedChange={(v) => patch({ ...s, autoStart: v })} />
         </Row>
@@ -112,6 +102,8 @@ export function SettingsPage(props: {
         <p className="break-all pt-2 text-[12px] text-muted-foreground">注册表命令：{autoStartReg || "未写入"}</p>
       </section>
       )}
+
+      {props.section === "appearance" && <AppearanceSettings />}
 
       {props.section === "engine" && (
       <>
@@ -200,7 +192,7 @@ export function SettingsPage(props: {
               <div key={eng.path} className="flex items-center justify-between gap-3 rounded-[6px] border border-border px-2.5 py-2">
                 <div className="grid min-w-0 flex-1 gap-[3px]">
                   <span className="truncate text-[12px] font-medium">{eng.version || "未知版本"}</span>
-                  <span className="truncate text-[11px] text-muted-foreground" title={eng.path}>
+                  <span className="truncate text-[12px] text-muted-foreground" title={eng.path}>
                     {eng.path}
                   </span>
                 </div>
@@ -261,7 +253,6 @@ export function SettingsPage(props: {
 
       {props.section === "storage" && (
       <section className="ad-panel ad-setting-block">
-        <h3 className="mb-3 text-[14px] font-medium">目录与存储</h3>
         <PathRow
           label="推理引擎目录"
           desc="更新引擎时在此目录下创建对应的版本目录，旧版本在更新成功后自动删除"
@@ -410,7 +401,8 @@ export function SettingsPage(props: {
       {props.section === "logs" && (
       <section className="ad-panel ad-setting-block">
         <h3 className="mb-3 text-[14px] font-medium">日志与关于</h3>
-        <pre className="tool-scroll max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-[6px] bg-muted p-2 text-[11px] text-secondary">
+        <div className="mb-3"><ModelCredit family="ace_music" /></div>
+        <pre className="tool-scroll max-h-48 overflow-y-auto whitespace-pre-wrap break-words rounded-[6px] bg-muted p-2 text-[12px] text-secondary">
           {props.logs.slice(-80).join("\n") || "暂无引擎日志"}
         </pre>
         <div className="mt-2 flex gap-2">
@@ -539,7 +531,7 @@ function PathRow({
   return (
     <label className="ad-field mt-3">
       <span>{label}</span>
-      {desc && <span className="text-[11px] leading-snug text-muted-foreground">{desc}</span>}
+      {desc && <span className="text-[12px] leading-snug text-muted-foreground">{desc}</span>}
       <div className="flex gap-2">
         <Input readOnly value={value} />
         <Button variant="outline" onClick={onPick}>

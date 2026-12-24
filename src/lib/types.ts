@@ -1,4 +1,4 @@
-export type PageId = "speech" | "voicelab" | "voices" | "sfx" | "audio" | "music" | "lora" | "davinci" | "models" | "settings";
+export type PageId = "home" | "library" | "speech" | "voicelab" | "voices" | "sfx" | "audio" | "music" | "lora" | "davinci" | "models" | "settings";
 export type SpeechMode = "tts" | "clone" | "design";
 export type AudioTool = "asr" | "vc" | "separate" | "enhance" | "align";
 export type ModelOperation = SpeechMode | AudioTool | "music" | "sfx";
@@ -356,6 +356,8 @@ export interface ModelFamily {
   builtin_voices: string[];
   default_voice: string;
   recommended_package: string;
+  /** 除文字外还要参考素材，音乐 / 音效创作页不列（见 engineCatalog） */
+  needs_extra_input?: boolean;
 }
 
 export interface AppTask {
@@ -392,6 +394,8 @@ export interface AppTask {
   warnings?: string[];
   /** 声音设计任务自动保存到音色库后返回的音色 ID */
   savedVoiceId?: string;
+  /** 收藏的作品：不会被批量清理，也不受历史条数上限影响 */
+  favorite?: boolean;
 }
 
 export interface SyncedLyricLine {
@@ -420,6 +424,8 @@ export interface ReusePayload {
   mode?: SpeechMode;
   tool?: AudioTool;
   snapshot: Record<string, unknown>;
+  /** 只带入 snapshot 里给出的字段，其余草稿保持不变（首页快速开始、「发送到…」用） */
+  prefill?: boolean;
 }
 
 export interface CommandError {
@@ -550,6 +556,8 @@ export interface LoraTrainEnvStatus {
   packReady: boolean;
   missingFiles: string[];
   trainerExeReady: boolean;
+  cudaRuntimeReady: boolean;
+  cudaRuntimeDir: string | null;
   runsDir: string;
   runs: SavedRunSummary[];
 }

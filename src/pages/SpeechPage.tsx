@@ -1,43 +1,40 @@
+import { TaskWarnings } from "@/components/TaskWarnings";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
+  Ellipsis,
   AudioLines,
   ChevronDown,
-  Copy,
-  CornerUpLeft,
-  Download,
-  FileAudio,
-  FolderOpen,
+  FileUp,
   Languages,
   Layers,
   Loader2,
-  MessageSquareText,
-  Mic2,
   Pause,
-  Pencil,
   Play,
   RotateCcw,
-  SlidersHorizontal,
   Sparkles,
   Star,
-  UsersRound,
   Wand2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EmotionControl, hasEmotionControl, type EmotionValues } from "@/components/EmotionControl";
-import { PackageSelect } from "@/components/PackageSelect";
 import { ReferenceAudioInput } from "@/components/ReferenceAudioInput";
+import { SendToMenu } from "@/components/SendToMenu";
 import { TaskResultsPanel } from "@/components/TaskResultsPanel";
 import { langPillClass } from "@/components/ToneManager";
 import { WaveformPlayer } from "@/components/WaveformPlayer";
+import { ComposeBlock, ComposeTabs, ComposeText, ModelBar, MoreParams } from "@/components/Compose";
+import { Slider } from "@/components/ui/slider";
+import { useWorkMenu } from "@/lib/workMenu";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { claimAudio, releaseAudio } from "@/lib/audioPlayback";
 import { packageById, visibleRequestParams } from "@/lib/catalog";
 import { usePersistedDraft } from "@/lib/drafts";
 import { executeAudio, executeSpeech } from "@/lib/jobs";
-import { acceptsSpeechReference, modelFamilyItems, preferredInstalledPackage } from "@/lib/modelOptions";
+import { acceptsSpeechReference, preferredInstalledPackage } from "@/lib/modelOptions";
 import { modelsForOperation } from "@/lib/modelDefaults";
 import { native } from "@/lib/native";
 import { notifyIfHidden, queue } from "@/lib/queue";
@@ -48,6 +45,7 @@ import {
   planSpeechSegments,
   stripSpeechCues,
 } from "@/lib/speechCues";
+import { batchLines, scriptFromFile } from "@/lib/scriptImport";
 import { SPEECH_TRANSLATE_TARGETS, translateSpeechScript } from "@/lib/speechTranslate";
 import { resultActionError } from "@/lib/taskResults";
 import type { AppTask, ReusePayload, Settings, SpeechMode, VoiceEntry } from "@/lib/types";
@@ -72,7 +70,6 @@ const DESIGN_PRESETS: { label: string; desc: string }[] = [
   { label: "悬疑低语", desc: "轻缓压低、略带气声与神秘紧张感的叙述嗓音，节奏克制" },
 ];
 
-const SPEED_PRESETS = ["0.85", "1", "1.15"];
 
 /**
  * 语音创作工作室：统一承载「文字配音 / 角色克隆」与「AI 声音设计」。
@@ -123,6 +120,7 @@ export function SpeechPage(props: {
     referenceAudio: "",
     referenceName: "",
     referenceText: "",
+    batch: false,
   });
   const { text, voice, sharedVoice, sharedLanguage, sharedTake, language, speed, seed, instruct, refText } = draft.data;
 
@@ -182,7 +180,7 @@ export function SpeechPage(props: {
   );
   const draftReady = draft.ready;
   const params = family ? visibleRequestParams(family) : [];
-  const hasSpeed = params.some((p) => p.name === "speed" || p.name === "speaking_rate");
+  const speedSpec = params.find((p) => p.name === "speed" || p.name === "speaking_rate");
   const hasInstruct = params.some((p) => /instruct|instruction|voice_desc/.test(p.name));
   const needsRefText = params.some((p) => p.name === "reference_text" && p.required);
   const showEmotion = props.mode !== "design" && hasEmotionControl(params);
@@ -229,7 +227,6 @@ export function SpeechPage(props: {
   const transcriptLock = useRef(false);
   const [referencePreparing, setReferencePreparing] = useState(false);
   const [refEditorOpen, setRefEditorOpen] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [translatingScript, setTranslatingScript] = useState(false);
   const [translateMenuOpen, setTranslateMenuOpen] = useState(false);
   const [pickedTranslateLang, setPickedTranslateLang] = useState("");
@@ -327,6 +324,11 @@ export function SpeechPage(props: {
       props.onMode(props.reuse.mode);
       return;
     }
+    if (props.reuse.prefill) {
+      draft.patch(props.reuse.snapshot as Partial<typeof draft.data>);
+      props.onReuseConsumed?.();
+      return;
+    }
     const s = props.reuse.snapshot;
     if (typeof s.text === "string") setText(s.text);
     if (typeof s.voice === "string") setVoice(s.voice);
@@ -359,6 +361,28 @@ export function SpeechPage(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
+
+  const lines = useMemo(() => batchLines(text), [text]);
+  const batching = props.mode === "tts" && draft.data.batch && lines.length > 1;
+
+  async function importScript() {
+    try {
+      const path = await native.pickFile("导入台词", [["文本或字幕", ["txt", "md", "srt"]]]);
+      if (!path) return;
+      const imported = scriptFromFile(path, await native.readText(path));
+      if (!imported) {
+        props.onNotice("文件里没有可用的文字");
+        return;
+      }
+      setUndoScript(text.trim() ? text : null);
+      setText(imported);
+      const count = batchLines(imported).length;
+      if (/\.srt$/i.test(path) && count > 1) draft.patch({ batch: true });
+      props.onNotice(`已导入 ${count} 行台词`);
+    } catch (error) {
+      props.onNotice(`无法导入：${error instanceof Error ? error.message : String(error)}。文本文件需要是 UTF-8 编码。`);
+    }
+  }
 
   function submit() {
     if (!draftReady) return;
@@ -399,7 +423,6 @@ export function SpeechPage(props: {
       family: family.family,
       packageId: pkg.id,
       precision: pkg.precision,
-      text,
       voice,
       sharedVoice,
       sharedLanguage: effectiveSharedLang,
@@ -426,13 +449,18 @@ export function SpeechPage(props: {
         : referenceSource === "library" && selectedVoiceEntry
           ? `角色配音 · ${selectedVoiceEntry.displayName}${activeLibraryTake ? `（${formatTakeLabel(activeLibraryTake)}）` : ""}`
           : "文字配音";
-    queue.enqueue(props.mode, taskTitle, snapshot, (task, signal) =>
-      executeSpeech(task, signal, props.settings, props.voices).then(async (patch) => {
-        await notifyIfHidden("AudioDesk", props.mode === "design" ? "声音设计已完成" : "语音生成已完成");
-        return patch;
-      }),
-    );
-    props.onNotice("任务已进入队列，完成后自动保存到结果目录。");
+    const scripts = batching ? lines : [text];
+    // 队列按提交顺序执行，逐条入队即可保证成品顺序与台词一致
+    scripts.forEach((script, index) => {
+      const last = index === scripts.length - 1;
+      queue.enqueue(props.mode, scripts.length > 1 ? `${taskTitle} ${index + 1}/${scripts.length}` : taskTitle, { ...snapshot, text: script }, (task, signal) =>
+        executeSpeech(task, signal, props.settings, props.voices).then(async (patch) => {
+          if (last) await notifyIfHidden("AudioDesk", props.mode === "design" ? "声音设计已完成" : scripts.length > 1 ? `${scripts.length} 条配音已全部处理` : "语音生成已完成");
+          return patch;
+        }),
+      );
+    });
+    props.onNotice(scripts.length > 1 ? `${scripts.length} 条台词已进入队列，会依次生成。` : "任务已进入队列，完成后自动保存到结果目录。");
   }
 
   async function transcribeReference() {
@@ -594,437 +622,71 @@ export function SpeechPage(props: {
 
   return (
     <div className="ad-work ad-speech-work">
-      <section className="ad-panel ad-input-panel ad-speech-studio">
-        {/* 工作室顶栏：模式切换 + 角色工作室快捷入口 */}
-        <div className="ad-speech-topbar">
-          <div className="ad-speech-mode" role="tablist" aria-label="语音创作模式">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={props.mode === "tts"}
-              onClick={() => props.onMode("tts")}
-            >
-              <Mic2 className="size-3.5" /> 文字配音 · 克隆
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={props.mode === "design"}
-              onClick={() => props.onMode("design")}
-            >
-              <Wand2 className="size-3.5" /> AI 声音设计
-            </button>
-          </div>
-          {props.onMakeCard && (
-            <button
-              type="button"
-              className="ad-speech-lab-link"
-              onClick={() => props.onMakeCard?.({})}
-              title="前往角色声音工作室制作多语种角色卡"
-            >
-              <Layers className="size-3.5" /> 制作角色卡
-            </button>
-          )}
-        </div>
+      <section className="cp-sheet" style={{ "--tone": props.mode === "design" ? "var(--voice)" : "var(--speech)" } as React.CSSProperties}>
+        <ModelBar
+          label="语音模型"
+          available={available}
+          family={family}
+          packageId={pkg?.id}
+          installed={installed}
+          installedReady={installedReady}
+          onFamily={(id) => {
+            setFamilyId(id);
+            const next = available.find((f) => f.family === id);
+            setPackageId(next ? preferredInstalledPackage(next, installed)?.id ?? "" : "");
+            if (next?.default_voice) setVoice(next.default_voice);
+            else if (next?.builtin_voices[0]) setVoice(next.builtin_voices[0]);
+          }}
+          onPackage={setPackageId}
+        >
+          <ComposeTabs<SpeechMode> label="语音创作模式" value={props.mode} onChange={props.onMode} items={[{ value: "tts", label: "配音" }, { value: "design", label: "设计声音" }]} />
+        </ModelBar>
 
-        <div className="ad-form tool-scroll ad-speech-form">
-          {draft.error && <p role="status" className="text-[12px] text-warning">{draft.error}</p>}
-          {installedError && <p role="status" className="text-[12px] text-warning">{installedError}</p>}
-
-          {/* 1. 模型与规格横栏 */}
-          <section className="ad-speech-modelbar" aria-label="语音模型">
-            <div className="ad-speech-model-grid">
-              <label className="ad-field">
-                <span>模型</span>
-                <AppSelect
-                  value={family?.family ?? ""}
-                  onValueChange={(id) => {
-                    setFamilyId(id);
-                    const next = available.find((f) => f.family === id);
-                    setPackageId(next ? preferredInstalledPackage(next, installed)?.id ?? "" : "");
-                    if (next?.default_voice) setVoice(next.default_voice);
-                    else if (next?.builtin_voices[0]) setVoice(next.builtin_voices[0]);
-                  }}
-                  placeholder="选择模型"
-                  items={modelFamilyItems(available, installedReady ? installed : undefined)}
-                />
-              </label>
-              <PackageSelect
-                family={family}
-                value={pkg?.id}
-                installed={installed}
-                installedReady={installedReady}
-                onChange={setPackageId}
-                label="规格 / 量化"
-              />
-            </div>
-          </section>
+        <div className="cp-body tool-scroll">
+          {draft.error && <p role="status" className="cp-status">{draft.error}</p>}
+          {installedError && <p role="status" className="cp-status">{installedError}</p>}
           {!pkg && (
-            <p className="px-1 text-[12px] text-warning">
-              当前模式没有可安装的模型包。
-              <button type="button" className="ml-1.5 text-primary underline-offset-2 hover:underline" onClick={props.onBrowseModels}>
-                前往模型管理
-              </button>
+            <p role="status" className="cp-status">
+              当前模式还没有可用的模型。
+              <button type="button" className="sd-link" onClick={props.onBrowseModels}>去模型管理</button>
             </p>
           )}
 
-          {/* 2. 声音设定卡片 */}
-          {props.mode === "design" ? (
-            <section className="ad-speech-section">
-              <div className="ad-speech-section-head">
-                <div>
-                  <Sparkles />
-                  <span>声音描述</span>
-                </div>
-                <span>用自然语言描绘声线特征，生成后可一键存入角色音色库</span>
-              </div>
-              <Textarea
+          {props.mode === "design" && (
+            <ComposeBlock title="声音描述">
+              <ComposeText
+                className="is-script"
                 value={instruct}
                 onChange={(e) => setInstruct(e.target.value)}
-                rows={3}
-                className="min-h-[84px]"
-                placeholder="例如：温暖清澈的年轻女性旁白，吐字自然、语速平稳，略带温柔笑意…"
+                aria-label="声音描述"
+                placeholder="用一句话描述这个人的声音，例如：温暖清澈的年轻女性，吐字自然，语速平稳，带一点笑意"
               />
-              <div className="ad-speech-chips" aria-label="常用声线模板">
+              <div className="cp-words" role="group" aria-label="常用声线">
                 {DESIGN_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    className={instruct.trim() === preset.desc ? "is-on" : ""}
-                    onClick={() => setInstruct(preset.desc)}
-                  >
-                    {preset.label}
-                  </button>
+                  <button key={preset.label} type="button" aria-pressed={instruct.trim() === preset.desc} onClick={() => setInstruct(preset.desc)}>{preset.label}</button>
                 ))}
               </div>
-            </section>
-          ) : (
-            <section className="ad-speech-section">
-              <div className="ad-speech-section-head">
-                <div>
-                  <AudioLines />
-                  <span>音色选择</span>
-                </div>
-                <div className="ad-seg ad-seg-compact" role="tablist" aria-label="音色来源">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={referenceSource === "library"}
-                    className="ad-seg-item"
-                    onClick={() => draft.patch({ referenceSource: "library" })}
-                  >
-                    <UsersRound className="size-3" /> 角色音色库
-                    {props.voices.length > 0 && <span className="opacity-65">({props.voices.length})</span>}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={referenceSource === "builtin"}
-                    className="ad-seg-item"
-                    onClick={() => draft.patch({ referenceSource: "builtin" })}
-                  >
-                    <Mic2 className="size-3" /> 内置音色
-                  </button>
-                  {acceptsReference && (
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={referenceSource === "temporary"}
-                      className="ad-seg-item"
-                      onClick={() => draft.patch({ referenceSource: "temporary" })}
-                    >
-                      <FileAudio className="size-3" /> 临时音频
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {referenceSource === "builtin" && (
-                <label className="ad-field">
-                  <span>内置音色</span>
-                  <AppSelect
-                    value={voice}
-                    onValueChange={setVoice}
-                    allowEmpty={!family?.builtin_voices.length}
-                    emptyLabel="模型默认音色"
-                    items={(family?.builtin_voices ?? []).slice(0, 80).map((value) => ({ value, label: value }))}
-                  />
-                </label>
-              )}
-
-              {referenceSource === "library" && (
-                props.voices.length === 0 ? (
-                  <div className="ad-speech-empty-voice">
-                    <span>音色库还没有角色卡，可以先制作一张支持多语种与多语气的角色声音卡。</span>
-                    {props.onMakeCard && (
-                      <Button size="sm" variant="outline" onClick={() => props.onMakeCard?.({})}>
-                        <Layers className="size-3.5" /> 去制作角色卡
-                      </Button>
-                    )}
-                  </div>
-                ) : (
-                  <div className="grid min-w-0 grid-cols-1 gap-2.5">
-                    <AppSelect
-                      value={sharedVoice}
-                      onValueChange={(id) => {
-                        const picked = props.voices.find((v) => v.id === id);
-                        const primary = picked?.takes?.find((t) => t.primary) ?? picked?.takes?.[0];
-                        draft.patch({
-                          sharedVoice: id,
-                          sharedLanguage: primary ? normalizeVoiceLanguage(primary.language) : "",
-                          sharedTake: primary?.tone ?? "",
-                          refText: primary?.promptText || picked?.promptText || "",
-                        });
-                      }}
-                      allowEmpty
-                      emptyLabel="选择角色音色卡…"
-                      items={props.voices.map((v) => {
-                        const langs = voiceLanguages(v.takes ?? []).filter(Boolean).map(voiceLanguageLabel).join(" / ");
-                        return {
-                          value: v.id,
-                          label: langs ? `${v.displayName}（${langs}）` : v.displayName,
-                          description: v.promptText.slice(0, 40),
-                        };
-                      })}
-                    />
-
-                    {/* 选中角色的迷你声音档案卡：试听 + 语种切换 + 语气胶囊 */}
-                    {selectedVoiceEntry && (
-                      <div className="ad-speech-voice-card">
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <span
-                            className={`ad-voice-avatar size-9 text-[13.5px] ${avatarGradientClass(selectedVoiceEntry.id)}`}
-                            aria-hidden="true"
-                          >
-                            {selectedVoiceEntry.displayName.trim().charAt(0).toUpperCase() || <AudioLines className="size-4" />}
-                          </span>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex min-w-0 items-center gap-1.5">
-                              <strong className="truncate text-[13px] font-semibold text-foreground">
-                                {selectedVoiceEntry.displayName}
-                              </strong>
-                              {activeLibraryTake && normalizeVoiceLanguage(activeLibraryTake.language) && (
-                                <span className={`ad-lang-pill ${langPillClass(activeLibraryTake.language)}`}>
-                                  {voiceLanguageLabel(activeLibraryTake.language)}
-                                </span>
-                              )}
-                              {activeLibraryTake && (
-                                <span className="ad-chip">{activeLibraryTake.tone}</span>
-                              )}
-                            </div>
-                            <p className="truncate text-[11px] text-muted-foreground">
-                              {activeLibraryTake?.durationSec != null
-                                ? `参考录音 ${activeLibraryTake.durationSec.toFixed(1)}s`
-                                : "已选角色参考音频"}
-                              {!acceptsReference ? " · 当前所选模型不支持参考克隆，请换克隆模型" : ""}
-                            </p>
-                          </div>
-                          {referencePath && (
-                            <button
-                              type="button"
-                              className={`voice-play size-8 shrink-0 ${refPlaying ? "is-playing" : ""}`}
-                              title={refPlaying ? "停止试听" : "试听当前参考录音"}
-                              aria-label={refPlaying ? "停止试听" : "试听参考录音"}
-                              onClick={toggleRefPreview}
-                            >
-                              {refPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
-                            </button>
-                          )}
-                        </div>
-
-                        {selectedVoiceLanguages.length > 1 && (
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
-                            <span className="shrink-0 text-[11px] font-medium text-muted-foreground">配音语种</span>
-                            <div className="ad-lang-tabs" role="tablist" aria-label="选择角色配音语种">
-                              {selectedVoiceLanguages.map((code) => {
-                                const count = selectedVoiceTakes.filter((t) => normalizeVoiceLanguage(t.language) === code).length;
-                                return (
-                                  <button
-                                    key={code || "__default__"}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={effectiveSharedLang === code}
-                                    className="ad-lang-tab"
-                                    onClick={() => {
-                                      const nextTake = resolveVoiceTake(selectedVoiceEntry, code, "");
-                                      draft.patch({
-                                        sharedLanguage: code,
-                                        sharedTake: nextTake?.tone ?? "",
-                                        refText: nextTake?.promptText || refText,
-                                      });
-                                    }}
-                                  >
-                                    {voiceLanguageLabel(code)} <span className="ad-lang-tab-count">{count}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {filteredVoiceTakes.length > 1 && (
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 pt-2">
-                            <span className="shrink-0 text-[11px] font-medium text-muted-foreground">语气样本</span>
-                            <div className="ad-emotion-presets">
-                              {filteredVoiceTakes.map((t) => {
-                                const active = (sharedTake || activeLibraryTake?.tone) === t.tone;
-                                return (
-                                  <button
-                                    key={`${normalizeVoiceLanguage(t.language)}::${t.tone}`}
-                                    type="button"
-                                    className={`ad-chip ad-chip-btn ${active ? "is-on" : ""}`}
-                                    onClick={() => draft.patch({ sharedTake: t.tone, refText: t.promptText || refText })}
-                                  >
-                                    {t.primary && <Star className="size-2.5 shrink-0" />}
-                                    <span>{t.tone}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-
-                        {/* 参考文本摘要条（已有文本时折叠为清爽一行，缺文本或点编辑时展开） */}
-                        {usesReference && !showRefTextarea && (
-                          <div className="ad-speech-ref-strip">
-                            <span className="min-w-0 flex-1 truncate" title={referenceText}>
-                              参考词：{referenceText || "（未填写）"}
-                            </span>
-                            <button
-                              type="button"
-                              className="ad-emotion-toggle inline-flex shrink-0 items-center gap-1"
-                              onClick={() => setRefEditorOpen(true)}
-                            >
-                              <Pencil className="size-3" /> 编辑
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )
-              )}
-
-              {referenceSource === "temporary" && (
-                <ReferenceAudioInput
-                  path={draft.data.referenceAudio}
-                  name={draft.data.referenceName}
-                  onNotice={props.onNotice}
-                  onBusyChange={setReferencePreparing}
-                  onChange={(path, name) =>
-                    draft.setData((previous) => ({
-                      ...previous,
-                      referenceAudio: path,
-                      referenceName: name,
-                      referenceText: previous.referenceAudio && path !== previous.referenceAudio ? "" : previous.referenceText,
-                    }))
-                  }
-                />
-              )}
-
-              {usesReference && showRefTextarea && (
-                <div className="grid gap-2 border-t border-border/60 pt-2.5">
-                  <label className="ad-field">
-                    <span className="flex items-center justify-between gap-2">
-                      <span>
-                        参考文本
-                        {needsRefText && <em className="ml-1 not-italic text-warning">（当前模型必填）</em>}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          className="ad-emotion-toggle inline-flex items-center gap-1"
-                          disabled={!referencePath || referencePreparing || transcriptPreparing || Boolean(transcriptTask)}
-                          onClick={() => void transcribeReference()}
-                        >
-                          {transcriptPreparing || transcriptTask ? (
-                            <Loader2 className="size-3 animate-spin" />
-                          ) : (
-                            <Wand2 className="size-3" />
-                          )}
-                          {transcriptPreparing ? "选择模型…" : transcriptTask ? "转录中…" : "自动转录"}
-                        </button>
-                        {referenceSource === "library" && (
-                          <button
-                            type="button"
-                            className="text-[11px] text-muted-foreground hover:text-foreground"
-                            onClick={() => setRefEditorOpen(false)}
-                          >
-                            收起
-                          </button>
-                        )}
-                      </div>
-                    </span>
-                    <Textarea
-                      value={referenceText}
-                      onChange={(event) => setReferenceText(event.target.value)}
-                      rows={2}
-                      className="min-h-[64px]"
-                      placeholder="填写参考录音中实际说出的逐字内容"
-                    />
-                  </label>
-                  {referenceSource === "temporary" && props.onMakeCard && (
-                    <div className="flex justify-end">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={!referencePath || referencePreparing}
-                        onClick={() =>
-                          props.onMakeCard?.({
-                            source: draft.data.referenceAudio,
-                            name: draft.data.referenceName,
-                            promptText: referenceText,
-                            language,
-                          })
-                        }
-                      >
-                        <Layers className="size-3.5" /> 存为正式角色卡
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
+            </ComposeBlock>
           )}
 
-          {/* 3. 核心台词输入卡 */}
-          <section className="ad-speech-section">
-            <div className="ad-speech-section-head">
-              <div>
-                <MessageSquareText />
-                <span>{props.mode === "design" ? "试听台词" : "待合成台词"}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {props.mode === "tts" && (
-                  <button
-                    type="button"
-                    className={`ad-cue-toggle ${cueBarOpen || hasInlineCues ? "is-active" : ""}`}
-                    aria-expanded={cueBarOpen}
-                    title="在台词中插入 {{语气}} 或 {{停顿}}，单段内切换情绪且不与 [laugh]/(sigh) 等模型原生标签冲突"
-                    onClick={() => setCueBarOpen((v) => !v)}
-                  >
-                    <Sparkles className="size-3" />
-                    <span>插语气</span>
-                  </button>
-                )}
-                {undoScript !== null && !translatingScript && (
-                  <button
-                    type="button"
-                    className="ad-speech-undo-btn"
-                    onClick={() => {
-                      setText(undoScript);
-                      setUndoScript(null);
-                    }}
-                    title="恢复翻译前的原文台词"
-                  >
-                    <RotateCcw className="size-3" /> 恢复原文
-                  </button>
-                )}
-                <div ref={translateMenuRef} className="relative">
-                  <div className="ad-translate-split">
-                    <button
-                      type="button"
-                      className="ad-translate-main"
+          <ComposeBlock
+            title={props.mode === "design" ? "试读台词" : "台词"}
+            tools={<>
+              {props.mode === "tts" && (
+                <button
+                  type="button"
+                  className={`sd-tool${cueBarOpen || hasInlineCues ? " is-on" : ""}`}
+                  aria-expanded={cueBarOpen}
+                  title="在句子中间切换语气或插入停顿"
+                  onClick={() => setCueBarOpen((v) => !v)}
+                >
+                  <Sparkles />语气
+                </button>
+              )}
+              <div ref={translateMenuRef} className="relative flex">
+                <button
+                  type="button"
+                  className="sd-tool"
                       disabled={translatingScript || !text.trim()}
                       title={
                         smartTranslateLang
@@ -1035,32 +697,20 @@ export function SpeechPage(props: {
                         if (smartTranslateLang) void runQuickTranslate(smartTranslateLang);
                         else setTranslateMenuOpen((v) => !v);
                       }}
-                    >
-                      {translatingScript ? (
-                        <Loader2 className="size-3 animate-spin" />
-                      ) : (
-                        <Languages className="size-3" />
-                      )}
-                      <span>
-                        {translatingScript
-                          ? "翻译中…"
-                          : smartTranslateLang
-                            ? `译为${voiceLanguageLabel(smartTranslateLang)}`
-                            : "快捷翻译"}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      className="ad-translate-caret"
-                      disabled={translatingScript || !text.trim()}
-                      aria-label="选择翻译目标语种"
-                      aria-expanded={translateMenuOpen}
-                      onClick={() => setTranslateMenuOpen((v) => !v)}
-                    >
-                      <ChevronDown className={`size-3 transition-transform ${translateMenuOpen ? "rotate-180" : ""}`} />
-                    </button>
-                  </div>
-
+                >
+                  {translatingScript ? <Loader2 className="animate-spin" /> : <Languages />}
+                  {translatingScript ? "翻译中…" : smartTranslateLang ? `译为${voiceLanguageLabel(smartTranslateLang)}` : "翻译"}
+                </button>
+                <button
+                  type="button"
+                  className="sd-tool"
+                  disabled={translatingScript || !text.trim()}
+                  aria-label="选择翻译目标语种"
+                  aria-expanded={translateMenuOpen}
+                  onClick={() => setTranslateMenuOpen((v) => !v)}
+                >
+                  <ChevronDown />
+                </button>
                   {translateMenuOpen && (
                     <div className="ad-translate-menu" role="menu" aria-label="翻译为指定语种">
                       <p className="ad-translate-menu-title">翻译台词为</p>
@@ -1079,31 +729,14 @@ export function SpeechPage(props: {
                       </div>
                     </div>
                   )}
-                </div>
-
-                <span className="tabular-nums text-[11px] text-muted-foreground">
-                  {spokenCharCount} 字
-                  {segmentCount > 1
-                    ? hasInlineCues
-                      ? ` · 多语气 ${segmentCount} 段`
-                      : ` · 自动分 ${segmentCount} 段合并`
-                    : ""}
-                </span>
-                {text.trim() && (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      setText("");
-                      setUndoScript(null);
-                    }}
-                    title="清空台词"
-                  >
-                    <X className="size-3" /> 清空
-                  </button>
-                )}
               </div>
-            </div>
+              {undoScript !== null && !translatingScript && (
+                <button type="button" className="sd-tool" title="恢复修改前的台词" onClick={() => { setText(undoScript); setUndoScript(null); }}><RotateCcw />恢复原文</button>
+              )}
+              <button type="button" className="sd-tool" title="导入 TXT、Markdown 或 SRT 字幕" onClick={() => void importScript()}><FileUp />导入</button>
+              {text.trim() && <button type="button" className="sd-tool" aria-label="清空台词" title="清空台词" onClick={() => { setText(""); setUndoScript(null); }}><X /></button>}
+            </>}
+          >
             {props.mode === "tts" && cueBarOpen && (
               <div className="ad-cue-bar">
                 <div className="ad-cue-chips">
@@ -1145,21 +778,30 @@ export function SpeechPage(props: {
                 </p>
               </div>
             )}
-            <Textarea
+            <ComposeText
               ref={scriptTextareaRef}
+              className="is-script"
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
                 if (undoScript !== null) setUndoScript(null);
               }}
-              rows={4}
-              className="min-h-[108px] text-[13.5px] leading-relaxed"
-              placeholder={
-                props.mode === "design"
-                  ? "输入一句让这个新声音试读的台词，支持中文输入后点右上角快捷翻译…"
-                  : "输入要配音的台词，支持 {{慵懒}}… {{惊讶}}… 句内切语气，或输中文点右上角一键翻译…"
-              }
+              aria-label="台词"
+              placeholder={props.mode === "design" ? "写一句让新声音试读的话" : "写下要说的话"}
             />
+            {(spokenCharCount > 0 || lines.length > 1 || draft.data.batch) && (
+              <div className="cp-row justify-between">
+                <span className="cp-note tabular-nums">
+                  {spokenCharCount} 字{segmentCount > 1 ? (hasInlineCues ? `，${segmentCount} 段语气自动拼接` : `，自动分 ${segmentCount} 段合并`) : ""}
+                </span>
+                {props.mode === "tts" && (lines.length > 1 || draft.data.batch) && (
+                  <label className="cp-switch text-[12px]" title={batching ? `将生成 ${lines.length} 个独立音频` : "关闭时，所有行合成为一段完整音频"}>
+                    <span>每行单独生成一条</span>
+                    <Switch checked={draft.data.batch} onCheckedChange={(batch) => draft.patch({ batch })} />
+                  </label>
+                )}
+              </div>
+            )}
             {props.mode === "tts" && hasInlineCues && plannedSegments.length > 0 && (
               <div className="ad-cue-preview" aria-label="多语气分段预览">
                 <div className="ad-cue-preview-head">
@@ -1196,98 +838,228 @@ export function SpeechPage(props: {
                 </div>
               </div>
             )}
-          </section>
+          </ComposeBlock>
 
-          {/* 4. 演绎与参数卡 */}
-          <section className="ad-speech-section">
-            <div className="ad-speech-section-head">
-              <div>
-                <SlidersHorizontal />
-                <span>演绎与参数</span>
-              </div>
-              <button
-                type="button"
-                className="ad-speech-adv-toggle"
-                aria-expanded={advancedOpen}
-                onClick={() => setAdvancedOpen((v) => !v)}
-              >
-                <span>高级参数</span>
-                <ChevronDown className={`size-3.5 transition-transform ${advancedOpen ? "rotate-180" : ""}`} />
-              </button>
-            </div>
-
-            {showEmotion && <EmotionControl params={params} values={emotionValues} onChange={setEmotionValues} />}
-
-            <div className={`grid gap-3 ${hasSpeed ? "grid-cols-2 max-[640px]:grid-cols-1" : "grid-cols-1"}`}>
-              <label className="ad-field">
-                <span>目标语言</span>
+          {props.mode === "tts" && (
+            <ComposeBlock
+              title="声音"
+              tools={<ComposeTabs
+                label="音色来源"
+                value={referenceSource}
+                onChange={(next) => draft.patch({ referenceSource: next })}
+                items={[
+                  { value: "library", label: "音色库" },
+                  { value: "builtin", label: "内置音色" },
+                  { value: "temporary", label: "临时音频", hidden: !acceptsReference },
+                ]}
+              />}
+            >
+              {referenceSource === "builtin" && (
                 <AppSelect
-                  value={language}
-                  onValueChange={setLanguage}
-                  allowEmpty
-                  emptyLabel="自动检测"
-                  items={withCurrentOption(LANGUAGE_OPTIONS, language)}
+                  value={voice}
+                  onValueChange={setVoice}
+                  allowEmpty={!family?.builtin_voices.length}
+                  emptyLabel="模型默认音色"
+                  items={(family?.builtin_voices ?? []).slice(0, 80).map((value) => ({ value, label: value }))}
                 />
-              </label>
-              {hasSpeed && (
-                <label className="ad-field">
-                  <span className="flex items-center justify-between gap-1">
-                    <span>语速倍率</span>
-                    <span className="inline-flex gap-1">
-                      {SPEED_PRESETS.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          className={`ad-speed-pill ${speed === preset ? "is-on" : ""}`}
-                          onClick={() => setSpeed(preset)}
+              )}
+
+              {referenceSource === "library" && (props.voices.length === 0 ? (
+                <div className="cp-drop">
+                  <span>音色库还是空的，先做一张声音卡，就能让它说任何话</span>
+                  {props.onMakeCard && <Button size="sm" variant="outline" onClick={() => props.onMakeCard?.({})}><Layers />去制作</Button>}
+                </div>
+              ) : (
+                <>
+                  <div className="cp-voice">
+                    <span className={`ad-voice-avatar size-10 text-[15px] ${selectedVoiceEntry ? avatarGradientClass(selectedVoiceEntry.id) : ""}`} aria-hidden="true">
+                      {selectedVoiceEntry?.displayName.trim().charAt(0).toUpperCase() || <AudioLines className="size-4" />}
+                    </span>
+                    <AppSelect
+                      value={sharedVoice}
+                      onValueChange={(id) => {
+                        const picked = props.voices.find((v) => v.id === id);
+                        const primary = picked?.takes?.find((t) => t.primary) ?? picked?.takes?.[0];
+                        draft.patch({
+                          sharedVoice: id,
+                          sharedLanguage: primary ? normalizeVoiceLanguage(primary.language) : "",
+                          sharedTake: primary?.tone ?? "",
+                          refText: primary?.promptText || picked?.promptText || "",
+                        });
+                      }}
+                      allowEmpty
+                      emptyLabel="选择一个声音"
+                      items={props.voices.map((v) => {
+                        const langs = voiceLanguages(v.takes ?? []).filter(Boolean).map(voiceLanguageLabel).join(" / ");
+                        return {
+                          value: v.id,
+                          label: langs ? `${v.displayName}（${langs}）` : v.displayName,
+                          description: v.promptText.slice(0, 40),
+                        };
+                      })}
+                    />
+                    {selectedVoiceEntry && referencePath && (
+                      <button
+                        type="button"
+                        className={`voice-play size-9 shrink-0 ${refPlaying ? "is-playing" : ""}`}
+                        title={refPlaying ? "停止试听" : "试听当前参考录音"}
+                        aria-label={refPlaying ? "停止试听" : "试听参考录音"}
+                        onClick={toggleRefPreview}
+                      >
+                        {refPlaying ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
+                      </button>
+                    )}
+                  </div>
+                  {selectedVoiceEntry && !acceptsReference && <p className="cp-status !p-0">当前模型不能克隆声音，请换一个支持克隆的模型</p>}
+                  {selectedVoiceEntry && selectedVoiceLanguages.length > 1 && (
+                    <div className="cp-line">
+                      <span>语种</span>
+                            <div className="ad-lang-tabs" role="tablist" aria-label="选择角色配音语种">
+                              {selectedVoiceLanguages.map((code) => {
+                                const count = selectedVoiceTakes.filter((t) => normalizeVoiceLanguage(t.language) === code).length;
+                                return (
+                                  <button
+                                    key={code || "__default__"}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={effectiveSharedLang === code}
+                                    className="ad-lang-tab"
+                                    onClick={() => {
+                                      const nextTake = resolveVoiceTake(selectedVoiceEntry, code, "");
+                                      draft.patch({
+                                        sharedLanguage: code,
+                                        sharedTake: nextTake?.tone ?? "",
+                                        refText: nextTake?.promptText || refText,
+                                      });
+                                    }}
+                                  >
+                                    {voiceLanguageLabel(code)} <span className="ad-lang-tab-count">{count}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                    </div>
+                  )}
+                  {selectedVoiceEntry && filteredVoiceTakes.length > 1 && (
+                    <div className="cp-line">
+                      <span>语气</span>
+                      <div className="cp-words" role="group" aria-label="语气样本">
+                              {filteredVoiceTakes.map((t) => {
+                                const active = (sharedTake || activeLibraryTake?.tone) === t.tone;
+                                return (
+                                  <button
+                                    key={`${normalizeVoiceLanguage(t.language)}::${t.tone}`}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => draft.patch({ sharedTake: t.tone, refText: t.promptText || refText })}
+                                  >
+                                    {t.primary && <Star className="size-2.5 shrink-0" />}
+                                    <span>{t.tone}</span>
+                                  </button>
+                                );
+                              })}
+                      </div>
+                    </div>
+                  )}
+                  {selectedVoiceEntry && usesReference && !showRefTextarea && (
+                    <p className="cp-note">
+                      <span title={referenceText}>参考录音{activeLibraryTake?.durationSec != null ? ` ${activeLibraryTake.durationSec.toFixed(1)} 秒` : ""}：{referenceText || "还没有填写原话"}</span>
+                      <button type="button" className="sd-link shrink-0" onClick={() => setRefEditorOpen(true)}>编辑</button>
+                    </p>
+                  )}
+                </>
+              ))}
+
+              {referenceSource === "temporary" && (
+                <ReferenceAudioInput
+                  path={draft.data.referenceAudio}
+                  name={draft.data.referenceName}
+                  onNotice={props.onNotice}
+                  onBusyChange={setReferencePreparing}
+                  onChange={(path, name) =>
+                    draft.setData((previous) => ({
+                      ...previous,
+                      referenceAudio: path,
+                      referenceName: name,
+                      referenceText: previous.referenceAudio && path !== previous.referenceAudio ? "" : previous.referenceText,
+                    }))
+                  }
+                />
+              )}
+
+              {usesReference && showRefTextarea && (
+                <div className="ad-field">
+                  <span className="flex items-center justify-between gap-2">
+                    <span>参考录音里说的原话{needsRefText && <em className="ml-1 not-italic text-warning">（当前模型必填）</em>}</span>
+                    <span className="cp-tools">
+                      <button
+                        type="button"
+                        className="sd-tool"
+                          disabled={!referencePath || referencePreparing || transcriptPreparing || Boolean(transcriptTask)}
+                          onClick={() => void transcribeReference()}
                         >
-                          {preset}x
+                          {transcriptPreparing || transcriptTask ? (
+                            <Loader2 className="size-3 animate-spin" />
+                          ) : (
+                            <Wand2 className="size-3" />
+                          )}
+                          {transcriptPreparing ? "选择模型…" : transcriptTask ? "转录中…" : "自动转录"}
                         </button>
-                      ))}
+                      {referenceSource === "library" && <button type="button" className="sd-tool" onClick={() => setRefEditorOpen(false)}>收起</button>}
+                      {referenceSource === "temporary" && props.onMakeCard && (
+                        <button type="button" className="sd-tool" disabled={!referencePath || referencePreparing} onClick={() =>
+                          props.onMakeCard?.({
+                            source: draft.data.referenceAudio,
+                            name: draft.data.referenceName,
+                            promptText: referenceText,
+                            language,
+                          })
+                        }><Layers />存进音色库</button>
+                      )}
                     </span>
                   </span>
-                  <Input value={speed} onChange={(e) => setSpeed(e.target.value)} placeholder="1.0" />
-                </label>
+                  <Textarea value={referenceText} onChange={(event) => setReferenceText(event.target.value)} rows={2} className="min-h-[60px]" placeholder="逐字填写，克隆会更像" aria-label="参考录音里说的原话" />
+                </div>
+              )}
+            </ComposeBlock>
+          )}
+
+          <ComposeBlock title="演绎">
+            {showEmotion && <EmotionControl params={params} values={emotionValues} onChange={setEmotionValues} />}
+            <div className="cp-params">
+              <label className="ad-field">
+                <span>语言</span>
+                <AppSelect value={language} onValueChange={setLanguage} allowEmpty emptyLabel="自动检测" items={withCurrentOption(LANGUAGE_OPTIONS, language)} />
+              </label>
+              {speedSpec && (
+                <div className="ad-field">
+                  <span>语速</span>
+                  <Slider aria-label="语速" min={speedSpec.min ?? 0.5} max={speedSpec.max ?? 2} step={0.05} origin={1} digits={2} value={Number(speed || "1")} onChange={(value) => setSpeed(String(value))} className="h-[34px]" />
+                </div>
               )}
             </div>
-
-            {advancedOpen && (
-              <div className="grid grid-cols-2 gap-3 border-t border-border/60 pt-2.5 max-[640px]:grid-cols-1">
+            <MoreParams>
+              <label className="ad-field">
+                <span>随机种子</span>
+                <Input value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="随机" />
+              </label>
+              {hasInstruct && props.mode !== "design" && !showEmotion && (
                 <label className="ad-field">
-                  <span>随机种子</span>
-                  <Input value={seed} onChange={(e) => setSeed(e.target.value)} placeholder="留空则每次随机" />
+                  <span>演绎指令</span>
+                  <Input value={instruct} onChange={(e) => setInstruct(e.target.value)} placeholder="例如：语速慢一点，像在讲睡前故事" />
                 </label>
-                {hasInstruct && props.mode !== "design" && !showEmotion && (
-                  <label className="ad-field">
-                    <span>风格 / 演绎指令</span>
-                    <Input value={instruct} onChange={(e) => setInstruct(e.target.value)} placeholder="模型支持的演绎指令" />
-                  </label>
-                )}
-              </div>
-            )}
-          </section>
+              )}
+            </MoreParams>
+          </ComposeBlock>
         </div>
 
-        {/* 底部行动栏 */}
-        <div className="ad-action-bar ad-speech-actionbar">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[12px] font-medium text-foreground" title={activeSummary}>
-              {activeSummary}
-            </p>
-            <p className="text-[11px] text-muted-foreground">
-              Ctrl + Enter 快速提交
-              {segmentCount > 1
-                ? hasInlineCues
-                  ? ` · 多语气 ${segmentCount} 段拼接`
-                  : ` · 共 ${segmentCount} 段`
-                : ""}
-            </p>
-          </div>
-          <Button onClick={() => submit()} disabled={referencePreparing}>
+        <footer className="cp-foot">
+          <div title={activeSummary}>{activeSummary}</div>
+          <Button onClick={() => submit()} disabled={referencePreparing} title="Ctrl + Enter">
             {props.mode === "design" ? <Sparkles /> : <Play />}
-            {props.mode === "design" ? "生成设计声音" : "开始生成"}
+            {props.mode === "design" ? "生成声音" : batching ? `生成 ${lines.length} 条` : "开始生成"}
           </Button>
-        </div>
+        </footer>
       </section>
 
       <TaskResultsPanel
@@ -1306,7 +1078,6 @@ export function SpeechPage(props: {
             task={task}
             voices={props.voices}
             onNotice={props.onNotice}
-            onReuse={props.onReuse}
             onMakeCard={props.onMakeCard}
           />
         )}
@@ -1319,37 +1090,14 @@ function SpeechResult({
   task,
   voices,
   onNotice,
-  onReuse,
   onMakeCard,
 }: {
   task: AppTask;
   voices: VoiceEntry[];
   onNotice: (message: string) => void;
-  onReuse?: (task: AppTask) => void;
   onMakeCard?: (seed: { source?: string; name?: string; promptText?: string; language?: string }) => void;
 }) {
-  async function saveAs() {
-    try {
-      const dest = await native.saveFileDialog("另存为", "speech.wav");
-      if (dest && task.resultPath) {
-        await native.copyPath(task.resultPath, dest);
-        onNotice("音频已另存为");
-      }
-    } catch (error) {
-      resultActionError(error, onNotice);
-    }
-  }
-
-  async function copyAudio() {
-    if (!task.resultPath) return;
-    try {
-      await native.copyFileToClipboard(task.resultPath);
-      onNotice("已复制音频文件，可在目标位置粘贴");
-    } catch (error) {
-      resultActionError(error, onNotice);
-    }
-  }
-
+  const openMenu = useWorkMenu();
   const spokenText = stripSpeechCues(String(task.snapshot.text || "")) || task.title;
   const voiceId = String(task.snapshot.sharedVoice || "");
   const voiceName = voiceId
@@ -1370,88 +1118,20 @@ function SpeechResult({
           {spokenText}
         </p>
         <div className="ad-speech-result-tools">
-          {task.resultPath && onMakeCard && (
-            task.kind === "design" ? (
-              <button
-                type="button"
-                className="ad-speech-save-pill"
-                title="把这段设计出的声音存成可复用的角色音色卡"
-                onClick={() =>
-                  onMakeCard({
-                    source: task.resultPath,
-                    name: "设计音色",
-                    promptText: spokenText,
-                    language: String(task.snapshot.language || ""),
-                  })
-                }
-              >
-                <Layers className="size-3" /> 存为角色
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="ad-tone-btn"
-                title="存为角色音色"
-                aria-label="存为角色音色"
-                onClick={() =>
-                  onMakeCard({
-                    source: task.resultPath,
-                    name: voiceName || "生成声音",
-                    promptText: spokenText,
-                    language: String(task.snapshot.language || ""),
-                  })
-                }
-              >
-                <Layers className="size-3.5" />
-              </button>
-            )
-          )}
-          {onReuse && task.snapshot && (
+          {task.kind === "design" && task.resultPath && onMakeCard && (
             <button
               type="button"
-              className="ad-tone-btn"
-              title="复用参数"
-              aria-label="复用参数"
-              onClick={() => onReuse(task)}
+              className="ad-speech-save-pill"
+              title="把这段设计出的声音存进音色库"
+              onClick={() => onMakeCard({ source: task.resultPath, name: "设计音色", promptText: spokenText, language: String(task.snapshot.language || "") })}
             >
-              <CornerUpLeft className="size-3.5" />
+              <Layers className="size-3" /> 存为音色
             </button>
           )}
-          {task.resultPath && (
-            <button
-              type="button"
-              className="ad-tone-btn"
-              title="复制音频文件"
-              aria-label="复制音频文件"
-              onClick={() => void copyAudio()}
-            >
-              <Copy className="size-3.5" />
-            </button>
-          )}
-          {task.resultPath && (
-            <button
-              type="button"
-              className="ad-tone-btn"
-              title="另存为"
-              aria-label="另存为"
-              onClick={() => void saveAs()}
-            >
-              <Download className="size-3.5" />
-            </button>
-          )}
-          {task.resultDir && (
-            <button
-              type="button"
-              className="ad-tone-btn"
-              title="打开文件所在位置"
-              aria-label="打开文件所在位置"
-              onClick={() =>
-                void native.openPath(task.resultDir!).catch((error) => resultActionError(error, onNotice))
-              }
-            >
-              <FolderOpen className="size-3.5" />
-            </button>
-          )}
+          {task.resultPath && <SendToMenu payload={{ path: task.resultPath, title: spokenText, text: spokenText, language: String(task.snapshot.language || "") }} />}
+          <button type="button" className="ad-tone-btn" aria-label="更多操作" aria-haspopup="menu" title="更多操作" onClick={(event) => openMenu(event, task)}>
+            <Ellipsis className="size-3.5" />
+          </button>
           <button
             type="button"
             className="ad-tone-btn is-danger"
@@ -1470,8 +1150,10 @@ function SpeechResult({
         <WaveformPlayer
           src={task.audioUrl || convertFileSrc(task.resultPath)}
           compact
-          accent="#1a73e8"
-          className="ad-wave-speech"
+          tone="speech"
+          trackTitle={spokenText}
+          kind={task.kind}
+          path={task.resultPath}
         />
       )}
 
@@ -1491,9 +1173,7 @@ function SpeechResult({
         )}
       </div>
 
-      {task.warnings?.length ? (
-        <p className="text-[11px] text-warning">{task.warnings.join("；")}</p>
-      ) : null}
+      <TaskWarnings warnings={task.warnings} />
     </div>
   );
 }

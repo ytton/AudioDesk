@@ -64,6 +64,21 @@ impl Default for ServiceStatus {
 
 struct LiveProcess {
     child: Child,
+    engine_dir: PathBuf,
+}
+
+/// 把进程退出码翻译成用户能处理的说明
+fn describe_exit(status: &std::process::ExitStatus, engine_dir: &Path) -> String {
+    // STATUS_DLL_NOT_FOUND
+    if status.code() == Some(0xC000_0135_u32 as i32) {
+        let missing = crate::engine::missing_cuda_libs(engine_dir);
+        return if missing.is_empty() {
+            "引擎缺少运行所需的 DLL，请重新下载引擎".into()
+        } else {
+            format!("引擎缺少 CUDA 运行库（{}），重新下载该引擎会自动补齐", missing.join("、"))
+        };
+    }
+    format!("引擎进程已退出：{status}")
 }
 
 pub struct ServiceState {
@@ -114,7 +129,7 @@ impl ServiceState {
             if let Some(live) = inner.process.as_mut() {
                 match live.child.try_wait() {
                     Ok(Some(status)) => {
-                        let details = format!("引擎进程已退出：{status}");
+                        let details = describe_exit(&status, &live.engine_dir);
                         let starting = inner.status.lifecycle == ServiceLifecycle::Starting;
                         inner.status.lifecycle = if starting { ServiceLifecycle::Stopped } else { ServiceLifecycle::Crashed };
                         inner.status.healthy = false;
@@ -297,7 +312,7 @@ impl ServiceState {
                 last_error: None,
                 log_path: log_path.display().to_string(),
             };
-            inner.process = Some(LiveProcess { child });
+            inner.process = Some(LiveProcess { child, engine_dir: engine_dir.clone() });
         }
         write_server_record(pid, port, &probe.server_exe);
         Ok(self.status())
@@ -497,6 +512,17 @@ fn effective_backend(configured: &str, engine_dir: Option<&Path>) -> String {
     hw_backend
 }
 
+/// 切换引擎后原来固定的后端是否还合适；不合适则应改回自动。
+/// 典型情况：装 CPU 版时固定了 cpu，换成显卡版后仍会用 CPU 跑。
+pub fn backend_outdated(configured: &str, previous_dir: &str, next_dir: &str) -> bool {
+    let next_cpu_only = is_cpu_only_engine_dir(Path::new(next_dir));
+    match configured {
+        "auto" => false,
+        "cpu" => !next_cpu_only && !previous_dir.is_empty() && is_cpu_only_engine_dir(Path::new(previous_dir)),
+        _ => next_cpu_only,
+    }
+}
+
 fn is_cpu_only_engine_dir(dir: &Path) -> bool {
     let Ok(entries) = fs::read_dir(dir) else {
         return false;
@@ -578,6 +604,20 @@ mod tests {
             version: "v0.9.1".into(), has_ui_management: management,
             has_model_manager_cli: false, has_model_specs: true, help_excerpt: String::new(),
         }
+    }
+
+    #[test]
+    fn pinned_backend_resets_when_engine_kind_changes() {
+        let root = tempfile::tempdir().unwrap();
+        put_file(root.path(), "a/ggml-base.dll", b"x");
+        put_file(root.path(), "b/ggml-cuda.dll", b"x");
+        let dir = |n: &str| root.path().join(n).display().to_string();
+        let (cpu, cuda) = (dir("a"), dir("b"));
+        assert!(backend_outdated("cpu", &cpu, &cuda));
+        assert!(backend_outdated("cuda", &cuda, &cpu));
+        // 显卡版上主动选 CPU 是用户的决定，升级同类引擎时保留
+        assert!(!backend_outdated("cpu", &cuda, &cuda));
+        assert!(!backend_outdated("auto", &cpu, &cuda));
     }
 
     fn put_file(root: &Path, relative: &str, bytes: &[u8]) {

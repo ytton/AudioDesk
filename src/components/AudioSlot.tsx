@@ -61,7 +61,7 @@ export function AudioSlot(props: {
       />
       {props.path ? (
         <div className="ad-slot-filled">
-          <WaveformPlayer key={props.path} src={convertFileSrc(props.path)} compact accent="#1a73e8" className="ad-wave-speech flex-1" />
+          <WaveformPlayer key={props.path} src={convertFileSrc(props.path)} compact tone="voice" className="flex-1" />
           <div className="flex shrink-0 gap-1">
             <Button size="sm" variant="ghost" disabled={busy} onClick={() => input.current?.click()}>
               {busy ? <Loader2 className="animate-spin" /> : null} 更换

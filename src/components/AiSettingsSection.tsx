@@ -125,7 +125,7 @@ export function AiSettingsSection(props: { value: AiSettings; onChange: (ai: AiS
             <Cpu className="size-4 text-primary" aria-hidden="true" />
             <span className="text-[13px] font-medium">内置免费本地文本 / 翻译模型（llama.cpp）</span>
           </div>
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-[12px] text-muted-foreground">
             {localStatus?.runtimeInstalled
               ? `引擎 ${localStatus.runtimeVersion || "已安装"} · ${localStatus.backend}`
               : "引擎未安装（首次一键自动下载）"}
@@ -150,7 +150,7 @@ export function AiSettingsSection(props: { value: AiSettings; onChange: (ai: AiS
             />
           </label>
           {selectedPreset && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[12px] text-muted-foreground">
               {selectedPreset.note}（目录：{selectedPreset.localPath}）
             </p>
           )}

@@ -1,20 +1,21 @@
+import "@/styles/compose.css";
 import {
-  Cpu,
   FolderOpen,
-  Layers,
   Music2,
   Plus,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
-  Tags,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { LoraDatasetLabelView } from "@/components/LoraDatasetLabelView";
 import { LoraTrainingView } from "@/components/LoraTrainingView";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { isTrackLabelComplete } from "@/lib/loraLabeling";
+import { openContextMenu } from "@/lib/contextMenu";
+import { revealFile } from "@/lib/fileActions";
 import { native, onEvent } from "@/lib/native";
 import type {
   DatasetTrack,
@@ -63,6 +64,7 @@ export function LoraPage(props: {
   const [tab, setTab] = useState<LoraTab>("dataset");
   const [inventory, setInventory] = useState<LoraInventory>({ dir: "", items: [], pairs: [] });
   const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState<{ name: string; run: () => Promise<void> } | null>(null);
 
   // ① 数据集与打标 ↔ ② 联合训练共享的数据集状态
   const [datasetDir, setDatasetDir] = useState("");
@@ -183,8 +185,7 @@ export function LoraPage(props: {
             aria-selected={tab === "dataset"}
             onClick={() => setTab("dataset")}
           >
-            <Tags className="size-3.5" />
-            ① 数据集与打标
+            数据集与打标
             {tracks.length > 0 && (
               <span className={`ad-lora-tab-count ${labeledCount === tracks.length ? "is-ok" : ""}`}>
                 {labeledCount}/{tracks.length}
@@ -197,10 +198,9 @@ export function LoraPage(props: {
             aria-selected={tab === "train"}
             onClick={() => setTab("train")}
           >
-            <Cpu className="size-3.5" />
-            ② 联合训练与监控
+            训练
             {trainingRunning && (
-              <span className="size-2 shrink-0 animate-pulse rounded-full bg-emerald-500" title="训练进行中" />
+              <span className="size-2 shrink-0 animate-pulse rounded-full bg-success" title="训练进行中" />
             )}
           </button>
           <button
@@ -212,22 +212,21 @@ export function LoraPage(props: {
               void refreshLoras();
             }}
           >
-            <Layers className="size-3.5" />
-            ③ 本地 LoRA 库
+            LoRA 库
             {totalCount > 0 && <span className="ad-lora-tab-count">{totalCount}</span>}
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void importSingleLora()}>
-            <Plus className="size-3.5" /> 导入 LoRA 权重
+            <Plus className="size-3.5" /> 导入 LoRA
           </Button>
           <Button
             size="sm"
             variant="outline"
             onClick={() => void native.openLoraDir().catch((err) => props.onNotice(err instanceof Error ? err.message : String(err)))}
           >
-            <FolderOpen className="size-3.5" /> 打开 LoRAs 目录
+            <FolderOpen className="size-3.5" /> 目录
           </Button>
         </div>
       </div>
@@ -289,14 +288,19 @@ export function LoraPage(props: {
             ) : (
               <div className="ad-lora-pair-grid">
                 {inventory.pairs.map((pair) => (
-                  <div key={pair.group} className="ad-lora-pair-card">
+                  <div key={pair.group} className="ad-lora-pair-card" onContextMenu={(event) => openContextMenu(event, { label: `${pair.name} 的操作`, entries: [
+                    { id: "apply", label: "挂载去写歌", icon: Music2, run: () => props.onApplyToMusic({ kind: "pair", pair }) },
+                    { id: "reveal", label: "打开文件所在位置", icon: FolderOpen, run: () => revealFile(pair.arPath) },
+                    "separator",
+                    { id: "remove", label: "删除双轨 LoRA…", icon: Trash2, danger: true, run: () => setRemoving({ name: pair.name, run: () => removeLoraPair(pair) }) },
+                  ] })}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="truncate text-[13px] font-semibold text-foreground">{pair.name}</div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-muted-foreground">
                           <span className="ad-lora-role-pill is-ar">AR + NAR</span>
                           {pair.trigger && (
-                            <span className="rounded bg-accent px-1.5 py-0.5 font-mono text-[10.5px] text-primary">
+                            <span className="rounded bg-accent px-1.5 py-0.5 font-mono text-[11px] text-primary">
                               触发词: {pair.trigger}
                             </span>
                           )}
@@ -306,17 +310,17 @@ export function LoraPage(props: {
                         type="button"
                         className="ad-tone-btn is-danger"
                         title="从本地 LoRA 库删除该双轨目录"
-                        onClick={() => void removeLoraPair(pair)}
+                        onClick={() => setRemoving({ name: pair.name, run: () => removeLoraPair(pair) })}
                       >
                         <Trash2 className="size-3.5" />
                       </button>
                     </div>
-                    <div className="grid gap-1 rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[10.5px] text-muted-foreground">
+                    <div className="grid gap-1 rounded-md bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
                       <div className="truncate" title={pair.arPath}>AR: {fileName(pair.arPath)}</div>
                       <div className="truncate" title={pair.narPath}>NAR: {fileName(pair.narPath)}</div>
                     </div>
                     <div className="flex items-center justify-between gap-2 pt-0.5">
-                      <span className="text-[11px] text-muted-foreground">{pair.updatedAt}</span>
+                      <span className="text-[12px] text-muted-foreground">{pair.updatedAt}</span>
                       <Button size="sm" onClick={() => props.onApplyToMusic({ kind: "pair", pair })}>
                         <Music2 className="size-3.5" /> 挂载去写歌
                       </Button>
@@ -330,29 +334,34 @@ export function LoraPage(props: {
           <section className="ad-music-section">
             <div className="ad-music-section-head">
               <div><SlidersHorizontal /><span>全部本地权重文件（{inventory.items.length}）</span></div>
-              <span className="truncate font-mono text-[11px] text-muted-foreground" title={inventory.dir}>
+              <span className="truncate font-mono text-[12px] text-muted-foreground" title={inventory.dir}>
                 {inventory.dir || "未配置模型目录"}
               </span>
             </div>
             {inventory.items.length === 0 ? (
               <p className="ad-music-hint">
-                本地 LoRAs 目录还是空的。可以点击右上角「导入 LoRA 权重」导入社区下载的 YuE2 / ACE-Step <code>.safetensors</code>，或从「① 数据集与打标」开始用自己的歌曲训练专属 LoRA。
+                本地 LoRAs 目录还是空的。可以点击右上角「导入 LoRA」导入社区下载的 YuE2 / ACE-Step <code>.safetensors</code>，或从「数据集与打标」开始用自己的歌曲训练专属 LoRA。
               </p>
             ) : (
               <div className="ad-lora-file-list">
                 {inventory.items.map((item) => (
-                  <div key={item.path} className="ad-lora-file-row">
+                  <div key={item.path} className="ad-lora-file-row" onContextMenu={(event) => openContextMenu(event, { label: `${item.name} 的操作`, entries: [
+                    { id: "apply", label: "挂载去写歌", icon: Music2, run: () => props.onApplyToMusic({ kind: "single", item }) },
+                    { id: "reveal", label: "打开文件所在位置", icon: FolderOpen, run: () => revealFile(item.path) },
+                    "separator",
+                    { id: "remove", label: "删除文件…", icon: Trash2, danger: true, run: () => setRemoving({ name: item.fileName, run: () => removeLoraItem(item) }) },
+                  ] })}>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`ad-lora-role-pill ${roleClass(item.role)}`}>{roleLabel(item.role)}</span>
-                        <span className="truncate text-[12.5px] font-medium text-foreground">{item.name}</span>
+                        <span className="truncate text-[13px] font-medium text-foreground">{item.name}</span>
                         {item.trigger && (
-                          <span className="rounded bg-accent px-1.5 py-0.5 font-mono text-[10.5px] text-primary">
+                          <span className="rounded bg-accent px-1.5 py-0.5 font-mono text-[11px] text-primary">
                             {item.trigger}
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
                         <span className="truncate font-mono" title={item.path}>{item.fileName}</span>
                         <span>· {formatBytes(item.sizeBytes)}</span>
                         {item.updatedAt && <span>· {item.updatedAt}</span>}
@@ -370,7 +379,7 @@ export function LoraPage(props: {
                         type="button"
                         className="ad-tone-btn is-danger"
                         title="删除此 LoRA 文件"
-                        onClick={() => void removeLoraItem(item)}
+                        onClick={() => setRemoving({ name: item.fileName, run: () => removeLoraItem(item) })}
                       >
                         <Trash2 className="size-3.5" />
                       </button>
@@ -382,6 +391,16 @@ export function LoraPage(props: {
           </section>
         </div>
       )}
+      <Dialog open={Boolean(removing)} onOpenChange={(open) => { if (!open) setRemoving(null); }}>
+        <DialogContent>
+          <DialogTitle>删除「{removing?.name}」？</DialogTitle>
+          <DialogDescription>权重文件会从磁盘上删除，不能恢复。已经生成的歌曲不受影响。</DialogDescription>
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => setRemoving(null)}>保留</Button>
+            <Button variant="destructive" onClick={() => { void removing?.run(); setRemoving(null); }}>删除文件</Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

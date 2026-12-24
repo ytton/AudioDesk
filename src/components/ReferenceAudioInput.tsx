@@ -1,6 +1,6 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { Player } from "./Player";
+import { WaveformPlayer } from "./WaveformPlayer";
 import { RecordButton } from "./RecordButton";
 import { Button } from "./ui/button";
 import { native } from "@/lib/native";
@@ -82,7 +82,7 @@ export function ReferenceAudioInput(props: {
       </div>
       {props.path && <>
         <p className="truncate text-[12px] text-muted-foreground" title={props.name || props.path}>{props.name || props.path.split(/[\\/]/).pop()}</p>
-        <Player key={props.path} compact src={convertFileSrc(props.path)} />
+        <WaveformPlayer tone="voice" key={props.path} compact src={convertFileSrc(props.path)} />
       </>}
     </div>
   );

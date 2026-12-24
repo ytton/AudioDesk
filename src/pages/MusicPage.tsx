@@ -1,18 +1,22 @@
+import { Slider } from "@/components/ui/slider";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { emit } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { AlertTriangle, AudioLines, Copy, CornerUpLeft, Disc3, Ear, FileAudio, FolderOpen, Guitar, Layers, ListChecks, ListMusic, Loader2, Music2, RefreshCw, SlidersHorizontal, Sparkles, Tags, X } from "lucide-react";
+import { Check, Ellipsis, Ear, FileAudio, FolderOpen, Layers, ListChecks, Loader2, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { PackageSelect } from "@/components/PackageSelect";
+import { TaskWarnings } from "@/components/TaskWarnings";
+import { summarizeWarnings } from "@/lib/taskWarnings";
+import { ModelCredit } from "@/components/ModelCredit";
+import { SendToMenu } from "@/components/SendToMenu";
 import { TaskResultsPanel } from "@/components/TaskResultsPanel";
 import { WaveformPlayer } from "@/components/WaveformPlayer";
+import { sectionLabel } from "@/lib/musicPlayerView";
+import { ComposeBlock, ComposeTabs, ComposeText, ComposeTitle, ModelBar, MoreParams, ParamField } from "@/components/Compose";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
-import { AppSelect } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
+import { AppSelect, type SelectOption } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { stopAudio } from "@/lib/audioPlayback";
 import { usePersistedDraft } from "@/lib/drafts";
 import { executeMusic, extractMusicCoverScore } from "@/lib/jobs";
 import { musicCoverRoute, SHEETSAGE2_PACKAGE_ID, supportsMusicCover, YUE2_VAE_PACKAGE_ID } from "@/lib/musicCover";
@@ -22,13 +26,15 @@ import { musicTaskTitle } from "@/lib/musicLyricsSync";
 import { packageById } from "@/lib/catalog";
 import { packageIsInstalled } from "@/lib/engineApi";
 import { modelsForOperation } from "@/lib/modelDefaults";
-import { modelFamilyItems, preferredInstalledPackage } from "@/lib/modelOptions";
+import { preferredInstalledPackage } from "@/lib/modelOptions";
+import { previewTriggeredPrompt } from "@/lib/loraLabeling";
 import { AppError, native } from "@/lib/native";
 import { notifyIfHidden, queue } from "@/lib/queue";
 import { hasTaskResult, resultActionError, resultTasks } from "@/lib/taskResults";
 import type { AppTask, LoraInventory, LoraPair, ReusePayload, Settings } from "@/lib/types";
 import type { MusicLoraSeed } from "@/pages/LoraPage";
 import { useInstalledModels } from "@/lib/useInstalledModels";
+import { useWorkMenu } from "@/lib/workMenu";
 import { useModelSelection } from "@/lib/useModelSelection";
 
 type MusicMode = "simple" | "cover";
@@ -158,11 +164,8 @@ export function MusicPage(props: {
       const yue2Family = available.find((f) => f.family === "yue2");
       const yue2Pkg = yue2Family ? preferredInstalledPackage(yue2Family, installed) : undefined;
       const trig = (item.trigger || "").trim();
-      const currentPrompt = draft.data.prompt.trim();
-      const nextPrompt =
-        trig && !currentPrompt.toLowerCase().includes(trig.toLowerCase())
-          ? `${trig}${currentPrompt ? `, ${currentPrompt}` : ""}`
-          : draft.data.prompt;
+      // 与训练时注入的条件句保持同一格式
+      const nextPrompt = trig ? previewTriggeredPrompt(draft.data.prompt, trig) : draft.data.prompt;
       if (item.role === "ar" || item.role === "nar") {
         draft.patch({
           mode: "simple",
@@ -213,32 +216,6 @@ export function MusicPage(props: {
   }, [playablePlaylistSig]);
 
   useEffect(() => {
-    const box = lyricsRef.current;
-    if (!box || draft.data.instrumental) return;
-    let frame = 0;
-    let width = box.clientWidth;
-    const resize = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        box.style.height = "0px";
-        box.style.height = `${Math.max(178, box.scrollHeight)}px`;
-      });
-    };
-    resize();
-    const observer = new ResizeObserver(([entry]) => {
-      const nextWidth = entry.contentRect.width;
-      if (nextWidth === width) return;
-      width = nextWidth;
-      resize();
-    });
-    observer.observe(box);
-    return () => {
-      cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [draft.data.lyrics, draft.data.instrumental]);
-
-  useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
     const insideDropZone = (position: { x: number; y: number }) => {
@@ -284,6 +261,11 @@ export function MusicPage(props: {
 
   useEffect(() => {
     if (!props.reuse || props.reuse.page !== "music" || !draft.ready) return;
+    if (props.reuse.prefill) {
+      draft.patch(props.reuse.snapshot as Partial<typeof draft.data>);
+      props.onReuseConsumed?.();
+      return;
+    }
     const s = props.reuse.snapshot;
     draft.setData(prev => ({
       ...prev,
@@ -395,12 +377,9 @@ export function MusicPage(props: {
   function applyLoraPair(pair: LoraPair) {
     const yue2Family = available.find((f) => f.family === "yue2");
     const yue2Pkg = yue2Family ? preferredInstalledPackage(yue2Family, installed) : undefined;
-    const currentPrompt = draft.data.prompt.trim();
     const trig = pair.trigger.trim();
-    const nextPrompt =
-      trig && !currentPrompt.toLowerCase().includes(trig.toLowerCase())
-        ? `${trig}${currentPrompt ? `, ${currentPrompt}` : ""}`
-        : draft.data.prompt;
+    // 与训练时注入的条件句保持同一格式
+    const nextPrompt = trig ? previewTriggeredPrompt(draft.data.prompt, trig) : draft.data.prompt;
     draft.patch({
       mode: "simple",
       route: "text2music",
@@ -634,7 +613,7 @@ export function MusicPage(props: {
     queue.enqueue("music", taskTitle, snapshot, (task, signal) =>
       executeMusic(task, signal, props.settings).then(async patch => {
         if (patch.warnings?.length) {
-          props.onNotice(`音乐已生成，但有提醒：${patch.warnings.join("；")}`);
+          props.onNotice(`音乐已生成，但有提醒：${summarizeWarnings(patch.warnings)}`);
           await notifyIfHidden("AudioDesk", "音乐生成完成（含提醒）");
         } else {
           await notifyIfHidden("AudioDesk", "音乐生成完成");
@@ -646,6 +625,7 @@ export function MusicPage(props: {
   }
 
   const has = (name: string) => family?.options.request.some(param => param.name === name);
+  const defaultDuration = Number(family?.options.request.find((param) => param.name === "duration_sec")?.default ?? 0);
   const common = new Set(["lyrics", "duration_sec", "seed", "route", "tags", "repainting_start", "repainting_end"]);
   const extra = family?.options.request.filter(param => !common.has(param.name)) ?? [];
   const labels: Record<string, string> = {
@@ -653,6 +633,7 @@ export function MusicPage(props: {
     guidance_scale: "引导强度", negative_prompt: "排除内容", sampler_mode: "采样器", temperature: "温度", top_k: "候选数量",
     track_name: "目标音轨", audio_cover_strength: "翻唱强度", cover_noise_strength: "旋律变化", enable_thinking: "启用规划",
     infinite_mode: "连续生成", ensemble_takes: "候选版本数", ar_guidance_scale: "歌词引导强度",
+    generate_score: "先规划乐谱", loop_depth: "循环深度",
     cot: "乐谱规划模式", stop_after: "截断阶段",
   };
 
@@ -683,7 +664,8 @@ export function MusicPage(props: {
     return list;
   }, [loraInventory.items, draft.data.narLora]);
   const singleLoraOptions = useMemo(() => {
-    const list = loraInventory.items.map((item) => ({
+    // AR / NAR 分支是 YuE2 专用的，挂到别的模型上会加载失败
+    const list = loraInventory.items.filter((item) => item.role === "generic").map((item) => ({
       value: item.path,
       label: item.name,
       description: item.fileName,
@@ -694,48 +676,60 @@ export function MusicPage(props: {
     return list;
   }, [loraInventory.items, draft.data.lora]);
 
+  function loraSlot(slot: "arLora" | "narLora" | "lora", scale: "arLoraScale" | "narLoraScale" | "loraScale", label: string, options: SelectOption[]) {
+    return (
+      <div className="cp-lora">
+        <label className="ad-field">
+          <span>{label}</span>
+          <AppSelect value={draft.data[slot]} onValueChange={(path) => draft.patch({ [slot]: path })} allowEmpty emptyLabel="不使用" items={options} />
+        </label>
+        <Slider aria-label={`${label}强度`} min={0} max={2} step={0.05} origin={1} digits={2} disabled={!draft.data[slot]} value={Number(draft.data[scale] || "1")} onChange={(v) => draft.patch({ [scale]: String(v) })} />
+        <Button variant="ghost" size="sm" onClick={() => void pickLoraFile(slot)}>浏览…</Button>
+      </div>
+    );
+  }
+
   return (
     <div className="ad-work ad-music-work">
-      <section className="ad-panel ad-input-panel ad-music-studio">
-        <div className="ad-music-mode" role="tablist" aria-label="音乐创作方式">
-          <button type="button" role="tab" aria-selected={draft.data.mode === "simple"} onClick={() => setMode("simple")}><Sparkles />简易</button>
-          <button type="button" role="tab" aria-selected={draft.data.mode === "cover"} onClick={() => setMode("cover")}><AudioLines />翻唱</button>
-        </div>
+      <section className="cp-sheet" style={{ "--tone": "var(--music)" } as React.CSSProperties}>
+        <ModelBar
+          label="音乐模型"
+          available={available}
+          family={family}
+          packageId={pkg?.id}
+          installed={installed}
+          installedReady={installedReady}
+          onFamily={(familyId) => {
+            const next = available.find(item => item.family === familyId);
+            const rec = next ? preferredInstalledPackage(next, installed) : undefined;
+            draft.patch({
+              familyId,
+              packageId: rec?.id ?? "",
+              modelDefault: props.settings.modelDefaults?.music || "",
+              mode: draft.data.mode === "cover" && !supportsMusicCover(next) ? "simple" : draft.data.mode,
+              route: draft.data.mode === "cover" ? musicCoverRoute(next) : "text2music",
+              // 这些值的范围和含义各家不同，LoRA 也不通用，换模型后回到默认
+              ...(familyId !== family?.family ? { steps: "", guidance: "", sampler: "", lora: "" } : {}),
+            });
+          }}
+          onPackage={packageId => draft.patch({ packageId, modelDefault: props.settings.modelDefaults?.music || "" })}
+        >
+          <ComposeTabs label="音乐创作方式" value={draft.data.mode} onChange={setMode} items={[{ value: "simple", label: "写歌" }, { value: "cover", label: "翻唱" }]} />
+        </ModelBar>
 
-        <div className="ad-form tool-scroll ad-music-form">
-          {draft.error && <p role="status" className="text-[12px] text-warning">{draft.error}</p>}
-          {installedError && <p role="status" className="text-[12px] text-warning">{installedError}</p>}
-
-          <section className="ad-music-modelbar" aria-label="音乐模型">
-            <div className="ad-music-model-select">
-              <label className="ad-field">
-                <span>模型</span>
-                <AppSelect
-                  value={family?.family ?? ""}
-                  onValueChange={familyId => {
-                    const next = available.find(item => item.family === familyId);
-                    const rec = next ? preferredInstalledPackage(next, installed) : undefined;
-                    draft.patch({
-                      familyId,
-                      packageId: rec?.id ?? "",
-                      modelDefault: props.settings.modelDefaults?.music || "",
-                      mode: draft.data.mode === "cover" && !supportsMusicCover(next) ? "simple" : draft.data.mode,
-                      route: draft.data.mode === "cover" ? musicCoverRoute(next) : "text2music",
-                    });
-                  }}
-                  placeholder="选择模型"
-                  items={modelFamilyItems(available, installedReady ? installed : undefined)}
-                />
-              </label>
-              <PackageSelect family={family} value={pkg?.id} installed={installed} installedReady={installedReady} onChange={packageId => draft.patch({ packageId, modelDefault: props.settings.modelDefaults?.music || "" })} />
-            </div>
-            <span className="ad-chip ad-chip-success">本地生成</span>
-          </section>
+        <div className="cp-body tool-scroll">
+          {draft.error && <p role="status" className="cp-status">{draft.error}</p>}
+          {installedError && <p role="status" className="cp-status">{installedError}</p>}
 
           {draft.data.mode === "cover" && (
-            <section
+            <ComposeBlock
               ref={coverDropRef}
-              className={`ad-music-section ad-cover-source${draggingCover ? " is-dragging" : ""}`}
+              className={draggingCover ? "ad-cover-source is-dragging" : "ad-cover-source"}
+              title="原曲"
+              tools={draft.data.sourceAudio && <>
+                <button type="button" className="sd-tool" onClick={() => void pickSource()}>更换</button>
+                <button type="button" className="sd-tool" onClick={() => draft.patch({ sourceAudio: "", coverScore: "", coverScoreSource: "", lyricsLineTimings: [], lyricsTimingSource: "" })}>移除</button>
+              </>}
               onDragEnter={(event) => { event.preventDefault(); setDraggingCover(true); }}
               onDragOver={(event) => { event.preventDefault(); setDraggingCover(true); }}
               onDragLeave={(event) => {
@@ -752,274 +746,118 @@ export function MusicPage(props: {
               }}
             >
               {draggingCover && <div className="ad-cover-drop-overlay" aria-hidden="true"><FileAudio /><strong>{draft.data.sourceAudio ? "松开以替换原曲" : "松开以导入原曲"}</strong><span>支持常用音频格式</span></div>}
-              <div className="ad-music-section-head"><div><FileAudio /><span>原曲</span></div><span>{family?.family === "yue2" ? "先提取原曲旋律谱，再用 YuE2 重新编曲演唱" : "保留旋律，重新设计风格与演唱"}</span></div>
               {draft.data.sourceAudio ? (
-                <div className="ad-cover-file">
-                  <WaveformPlayer src={convertFileSrc(draft.data.sourceAudio)} title={fileName(draft.data.sourceAudio)} />
+                <>
+                  <WaveformPlayer src={convertFileSrc(draft.data.sourceAudio)} title={fileName(draft.data.sourceAudio)} path={draft.data.sourceAudio} />
                   <div className={`ad-score-state is-${scoreState.status}`} role="status">
                     {scoreState.status === "loading" && <><Loader2 className="animate-spin" />正在提取乐谱</>}
                     {scoreState.status === "ready" && <><ListChecks />乐谱已就绪 · {fileName(draft.data.sourceAudio)}</>}
                     {scoreState.status === "missing" && <><ListChecks />需要 SheetSage2 才能匹配歌词段落<Button variant="ghost" size="sm" onClick={() => props.onNeedModel(SHEETSAGE2_PACKAGE_ID)}>安装</Button></>}
                     {scoreState.status === "error" && <><ListChecks />乐谱提取失败<Button variant="ghost" size="sm" onClick={() => void prepareScore()}>重试</Button></>}
                   </div>
-                  <div className="ad-cover-actions">
-                    <Button variant="outline" size="sm" onClick={() => void detectStyle()} disabled={recognizingStyle || recognizingLyrics}>{recognizingStyle ? <Loader2 className="animate-spin" /> : <Music2 />}识别风格</Button>
-                    <Button variant="outline" size="sm" onClick={() => void detectLyrics()} disabled={recognizingStyle || recognizingLyrics}>{recognizingLyrics ? <Loader2 className="animate-spin" /> : <Ear />}识别歌词</Button>
-                    <Button variant="ghost" size="sm" onClick={() => void pickSource()}>更换</Button>
-                    <Button variant="ghost" size="sm" onClick={() => draft.patch({ sourceAudio: "", coverScore: "", coverScoreSource: "", lyricsLineTimings: [], lyricsTimingSource: "" })}>移除</Button>
-                  </div>
                   {family?.family === "yue2" && (
-                    <div className="ad-music-switch-row">
-                      <div>
-                        <strong>保留原曲和弦进行</strong>
-                        <span>关闭后自动去和弦并走 melody 模式，让 YuE2 按新风格自由重编伴奏</span>
-                      </div>
-                      <Switch
-                        checked={draft.data.keepHarmony}
-                        onCheckedChange={(keepHarmony) => draft.patch({ keepHarmony })}
-                        aria-label="保留原曲和弦进行"
-                      />
-                    </div>
+                    <label className="cp-switch">
+                      <span>保留原曲和弦<em>关闭后按新风格自由重编伴奏</em></span>
+                      <Switch checked={draft.data.keepHarmony} onCheckedChange={(keepHarmony) => draft.patch({ keepHarmony })} aria-label="保留原曲和弦进行" />
+                    </label>
                   )}
-                </div>
+                </>
               ) : (
-                <button type="button" className="ad-music-upload" onClick={() => void pickSource()}><FolderOpen /><span>选择原曲</span><small>支持 WAV、MP3、FLAC、M4A 等常用音频</small></button>
+                <button type="button" className="cp-drop" onClick={() => void pickSource()}><FolderOpen /><span>选择或拖入要翻唱的歌</span><small>WAV、MP3、FLAC、M4A</small></button>
               )}
-            </section>
+            </ComposeBlock>
           )}
 
-          <section className="ad-music-section">
-            <div className="ad-music-section-head">
-              <div><Music2 /><span>风格</span></div>
-              {draft.data.mode === "cover" && draft.data.sourceAudio && <Button variant="ghost" size="sm" onClick={() => void detectStyle()} disabled={recognizingStyle || recognizingLyrics}>{recognizingStyle ? <Loader2 className="animate-spin" /> : <Ear />}从原曲识别</Button>}
+          <ComposeBlock>
+            <ComposeTitle value={draft.data.title} onChange={event => draft.patch({ title: event.target.value })} placeholder="未命名歌曲" aria-label="曲名（可选）" />
+            <ComposeText
+              value={draft.data.prompt}
+              onChange={event => draft.patch({ prompt: event.target.value })}
+              placeholder="描述你想要的声音：曲风、情绪、主唱、乐器、速度和演唱语言"
+              aria-label="风格描述"
+            />
+            <div className="cp-words" role="group" aria-label="常用风格">
+              {STYLE_PRESETS.map(style => <button type="button" key={style} onClick={() => appendStyle(style)}>{style}</button>)}
+              {draft.data.mode === "cover" && draft.data.sourceAudio && <button type="button" className="is-on" onClick={() => void detectStyle()} disabled={recognizingStyle || recognizingLyrics}>{recognizingStyle ? <Loader2 className="animate-spin" /> : <Ear />}从原曲识别</button>}
             </div>
-            <Input value={draft.data.title} onChange={event => draft.patch({ title: event.target.value })} placeholder="曲名（可选）" />
-            <Textarea className="min-h-[92px] resize-y" value={draft.data.prompt} onChange={event => draft.patch({ prompt: event.target.value })} placeholder="例如：Mandarin modern pop R&B, warm female voice, synth bass, clean drums, 92 BPM" />
-            <p className="ad-music-hint">写明曲风、情绪、主唱、乐器、速度和演唱语言，模型会逐字读取。</p>
-            <div className="ad-music-chips" aria-label="常用风格">{STYLE_PRESETS.map(style => <button type="button" key={style} onClick={() => appendStyle(style)}>{style}</button>)}</div>
-          </section>
+          </ComposeBlock>
 
           {has("lyrics") && (
-            <section className="ad-music-section">
-              <div className="ad-music-section-head">
-                <div><Tags /><span>歌词</span></div>
-                {draft.data.mode === "cover" && draft.data.sourceAudio && !draft.data.instrumental && <div className="ad-lyrics-head-actions">
-                  <Button variant="ghost" size="sm" onClick={() => void detectLyrics()} disabled={recognizingStyle || recognizingLyrics || matchingLyrics}>{recognizingLyrics ? <Loader2 className="animate-spin" /> : <Ear />}从原曲识别</Button>
-                  <Button variant="outline" size="sm" onClick={() => void previewLyricsMatch()} disabled={recognizingStyle || recognizingLyrics || matchingLyrics}>{matchingLyrics ? <Loader2 className="animate-spin" /> : <ListChecks />}按乐谱匹配段落</Button>
-                </div>}
-              </div>
-              <div className="ad-music-switch-row">
-                <div><strong><Guitar />纯音乐</strong><span>关闭人声并忽略歌词</span></div>
-                <Switch checked={draft.data.instrumental} onCheckedChange={instrumental => draft.patch({ instrumental })} aria-label="纯音乐" />
-              </div>
-              {!draft.data.instrumental && <>
-                <div className="ad-music-chips ad-section-chips" aria-label="插入歌词段落">{SECTION_TAGS.map(tag => <button type="button" key={tag} onClick={() => insertSection(tag)}>{tag}</button>)}</div>
-                <Textarea ref={lyricsRef} className="min-h-[178px] resize-none overflow-hidden font-mono text-[12px] leading-5" value={draft.data.lyrics} onChange={event => draft.patch({ lyrics: event.target.value })} placeholder={'[Verse]\n写下主歌歌词…\n\n[Chorus]\n写下副歌歌词…'} />
-                <p className="ad-music-hint">翻唱时尽量让新歌词各段行数与原曲一致，旋律贴合会更稳定。</p>
+            <ComposeBlock
+              title="歌词"
+              tools={<>
+                {draft.data.mode === "cover" && draft.data.sourceAudio && !draft.data.instrumental && <>
+                  <button type="button" className="sd-tool" onClick={() => void detectLyrics()} disabled={recognizingStyle || recognizingLyrics || matchingLyrics}>{recognizingLyrics ? <Loader2 className="animate-spin" /> : <Ear />}从原曲识别</button>
+                  <button type="button" className="sd-tool" onClick={() => void previewLyricsMatch()} disabled={recognizingStyle || recognizingLyrics || matchingLyrics}>{matchingLyrics ? <Loader2 className="animate-spin" /> : <ListChecks />}按乐谱匹配段落</button>
+                </>}
+                <label className="cp-switch"><span>纯音乐</span><Switch checked={draft.data.instrumental} onCheckedChange={instrumental => draft.patch({ instrumental })} aria-label="纯音乐，不要人声" /></label>
               </>}
-            </section>
+            >
+              {!draft.data.instrumental && <>
+                <ComposeText ref={lyricsRef} className="is-verse" value={draft.data.lyrics} onChange={event => draft.patch({ lyrics: event.target.value })} placeholder={"[Verse]\n写下主歌…\n\n[Chorus]\n写下副歌…"} aria-label="歌词" />
+                <div className="cp-words" role="group" aria-label="插入歌词段落">{SECTION_TAGS.map(tag => <button type="button" key={tag} title={`插入 ${tag}`} onClick={() => insertSection(tag)}><Plus aria-hidden="true" />{sectionLabel(tag)}</button>)}</div>
+                {draft.data.mode === "cover" && <p className="cp-note">各段行数和原曲保持一致，旋律会贴得更稳。</p>}
+              </>}
+            </ComposeBlock>
           )}
 
           {(supportsYue2Lora || supportsSingleLora) && (
-            <section className="ad-music-section">
-              <div className="ad-music-section-head">
-                <div><SlidersHorizontal /><span>LoRA 适配器</span></div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    className="ad-cue-toggle"
-                    onClick={() => void refreshLoras()}
-                    title="刷新本地 LoRAs 目录"
-                  >
-                    <RefreshCw className="size-3" /> 刷新
-                  </button>
-                  <button
-                    type="button"
-                    className="ad-cue-toggle"
-                    onClick={() => void native.openLoraDir().catch((e) => resultActionError(e, props.onNotice))}
-                    title="打开本地 LoRAs 目录存放 .safetensors 文件"
-                  >
-                    <FolderOpen className="size-3" /> 目录
-                  </button>
-                  {props.onOpenLoraPage && (
-                    <button
-                      type="button"
-                      className="ad-cue-toggle is-active"
-                      onClick={props.onOpenLoraPage}
-                      title="前往左侧「LoRA 训练」模块页，训练或管理本地 LoRA"
-                    >
-                      <Layers className="size-3" /> 前往训练 / 管理
-                    </button>
-                  )}
-                </div>
-              </div>
-
+            <ComposeBlock
+              title="LoRA"
+              tools={<>
+                <button type="button" className="sd-tool" onClick={() => void refreshLoras()} title="刷新本地 LoRA 列表" aria-label="刷新本地 LoRA 列表"><RefreshCw /></button>
+                <button type="button" className="sd-tool" onClick={() => void native.openLoraDir().catch((e) => resultActionError(e, props.onNotice))} title="打开 LoRA 目录" aria-label="打开 LoRA 目录"><FolderOpen /></button>
+                {props.onOpenLoraPage && <button type="button" className="sd-tool" onClick={props.onOpenLoraPage}>训练与管理</button>}
+              </>}
+            >
               {supportsYue2Lora && loraInventory.pairs.length > 0 && (
-                <div className="ad-lora-pairs">
-                  <span className="text-[11px] font-medium text-muted-foreground">一键套用双轨组合：</span>
+                <div className="cp-words" role="group" aria-label="一键套用双轨组合">
                   {loraInventory.pairs.map((pair) => {
                     const active = draft.data.arLora === pair.arPath && draft.data.narLora === pair.narPath;
                     return (
-                      <button
-                        key={pair.group}
-                        type="button"
-                        className={`ad-cue-chip is-take ${active ? "is-selected" : ""}`}
-                        onClick={() => applyLoraPair(pair)}
-                        title={`同时挂载 AR + NAR${pair.trigger ? `（触发词：${pair.trigger}）` : ""}`}
-                      >
-                        {pair.name}
+                      <button key={pair.group} type="button" aria-pressed={active} onClick={() => applyLoraPair(pair)} title={`同时挂载 AR + NAR${pair.trigger ? `（触发词：${pair.trigger}）` : ""}`}>
+                        {active ? <Check aria-hidden="true" /> : <Layers aria-hidden="true" />}{pair.name}
                       </button>
                     );
                   })}
                 </div>
               )}
-
-              {supportsYue2Lora ? (
-                <div className="grid min-w-0 grid-cols-1 gap-2.5">
-                  <div className="ad-lora-row">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11.5px] font-medium text-foreground">AR 规划 LoRA（作曲结构 / 曲风）</span>
-                      <div className="flex items-center gap-1.5">
-                        <button type="button" className="ad-emotion-toggle" onClick={() => void pickLoraFile("arLora")}>浏览…</button>
-                        {draft.data.arLora && (
-                          <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => draft.patch({ arLora: "" })}>
-                            <X className="size-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="ad-lora-controls">
-                      <AppSelect
-                        value={draft.data.arLora}
-                        onValueChange={(arLora) => draft.patch({ arLora })}
-                        allowEmpty
-                        emptyLabel="未挂载（原版 AR 底模）"
-                        items={arLoraOptions}
-                      />
-                      <label className="ad-lora-scale" title="AR LoRA 强度">
-                        <input
-                          type="range"
-                          min={0}
-                          max={2}
-                          step={0.05}
-                          disabled={!draft.data.arLora}
-                          value={Number(draft.data.arLoraScale || "1")}
-                          onChange={(e) => draft.patch({ arLoraScale: e.target.value })}
-                        />
-                        <span>{Number(draft.data.arLoraScale || "1").toFixed(2)}</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="ad-lora-row">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11.5px] font-medium text-foreground">NAR 声学 LoRA（唱腔音色 / 混音质感）</span>
-                      <div className="flex items-center gap-1.5">
-                        <button type="button" className="ad-emotion-toggle" onClick={() => void pickLoraFile("narLora")}>浏览…</button>
-                        {draft.data.narLora && (
-                          <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => draft.patch({ narLora: "" })}>
-                            <X className="size-3" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="ad-lora-controls">
-                      <AppSelect
-                        value={draft.data.narLora}
-                        onValueChange={(narLora) => draft.patch({ narLora })}
-                        allowEmpty
-                        emptyLabel="未挂载（原版 NAR 底模）"
-                        items={narLoraOptions}
-                      />
-                      <label className="ad-lora-scale" title="NAR LoRA 强度">
-                        <input
-                          type="range"
-                          min={0}
-                          max={2}
-                          step={0.05}
-                          disabled={!draft.data.narLora}
-                          value={Number(draft.data.narLoraScale || "1")}
-                          onChange={(e) => draft.patch({ narLoraScale: e.target.value })}
-                        />
-                        <span>{Number(draft.data.narLoraScale || "1").toFixed(2)}</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="ad-lora-row">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11.5px] font-medium text-foreground">风格 LoRA（.safetensors）</span>
-                    <div className="flex items-center gap-1.5">
-                      <button type="button" className="ad-emotion-toggle" onClick={() => void pickLoraFile("lora")}>浏览…</button>
-                      {draft.data.lora && (
-                        <button type="button" className="text-[11px] text-muted-foreground hover:text-foreground" onClick={() => draft.patch({ lora: "" })}>
-                          <X className="size-3" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="ad-lora-controls">
-                    <AppSelect
-                      value={draft.data.lora}
-                      onValueChange={(lora) => draft.patch({ lora })}
-                      allowEmpty
-                      emptyLabel="未挂载（原版底模）"
-                      items={singleLoraOptions}
-                    />
-                    <label className="ad-lora-scale" title="LoRA 强度">
-                      <input
-                        type="range"
-                        min={0}
-                        max={2}
-                        step={0.05}
-                        disabled={!draft.data.lora}
-                        value={Number(draft.data.loraScale || "1")}
-                        onChange={(e) => draft.patch({ loraScale: e.target.value })}
-                      />
-                      <span>{Number(draft.data.loraScale || "1").toFixed(2)}</span>
-                    </label>
-                  </div>
-                </div>
-              )}
-              <p className="ad-music-hint">切 LoRA 或修改强度后会在下次生成前自动重载模型会话；清空即恢复原版底模。</p>
-            </section>
+              {supportsYue2Lora ? <>
+                {loraSlot("arLora", "arLoraScale", "作曲结构（AR）", arLoraOptions)}
+                {loraSlot("narLora", "narLoraScale", "唱腔音色（NAR）", narLoraOptions)}
+              </> : loraSlot("lora", "loraScale", "风格 LoRA", singleLoraOptions)}
+            </ComposeBlock>
           )}
 
-          <section className="ad-music-section ad-music-essentials">
-            <div className="ad-music-section-head"><div><ListMusic /><span>生成设置</span></div><span>{draft.data.mode === "cover" ? "翻唱会使用原曲作为旋律参考" : "留空时采用模型默认值"}</span></div>
-            <div className="grid grid-cols-2 gap-3">
-              {has("duration_sec") && <label className="ad-field"><span>时长（秒）</span><Input type="number" min="1" value={draft.data.duration} onChange={event => draft.patch({ duration: event.target.value })} placeholder="模型默认" /></label>}
+          <ComposeBlock title="参数" note="留空时用模型默认值">
+            <div className="cp-params">
+              {has("duration_sec") && <label className="ad-field"><span>时长（秒）</span><Input type="number" min="1" value={draft.data.duration} onChange={event => draft.patch({ duration: event.target.value })} placeholder={defaultDuration > 0 ? `默认 ${defaultDuration}` : "模型默认"} /></label>}
               {has("seed") && <label className="ad-field"><span>随机种子</span><Input type="number" value={draft.data.seed} onChange={event => draft.patch({ seed: event.target.value })} placeholder="随机" /></label>}
             </div>
-            {extra.length > 0 && <details>
-              <summary className="cursor-pointer">高级参数</summary>
-              <div className="mt-3 grid grid-cols-2 gap-3">
-                {extra.map(param => {
-                  const aliases: Record<string, keyof typeof draft.data> = { language: "language", negative_prompt: "negativePrompt", bpm: "bpm", keyscale: "keyscale", timesignature: "timesignature", num_inference_steps: "steps", guidance_scale: "guidance", sampler_mode: "sampler" };
-                  const alias = aliases[param.name];
-                  const value = alias ? String(draft.data[alias] ?? "") : String(draft.data.options[param.name] ?? "");
-                  const change = (next: string) => alias ? draft.patch({ [alias]: next }) : draft.patch({ options: { ...draft.data.options, [param.name]: next } });
-                  return <label className="ad-field" key={param.name}>
-                    <span>{labels[param.name] || param.name}</span>
-                    {param.values?.length || param.type === "bool"
-                      ? <AppSelect value={value} onValueChange={change} allowEmpty emptyLabel="模型默认" items={param.type === "bool" ? [{ value: "true", label: "开启" }, { value: "false", label: "关闭" }] : param.values!.map(item => ({ value: item, label: item }))} />
-                      : <Input type={param.type === "int" || param.type === "float" ? "number" : "text"} min={param.min} max={param.max} step={param.type === "int" ? 1 : "any"} value={value} onChange={event => change(event.target.value)} placeholder={param.default == null ? "模型默认" : String(param.default)} />}
-                  </label>;
-                })}
-              </div>
-            </details>}
-          </section>
+            {extra.length > 0 && <MoreParams>
+              {extra.map(param => {
+                const aliases: Record<string, keyof typeof draft.data> = { language: "language", negative_prompt: "negativePrompt", bpm: "bpm", keyscale: "keyscale", timesignature: "timesignature", num_inference_steps: "steps", guidance_scale: "guidance", sampler_mode: "sampler" };
+                const alias = aliases[param.name];
+                return <ParamField
+                  key={param.name}
+                  spec={param}
+                  label={labels[param.name] || param.name}
+                  value={alias ? String(draft.data[alias] ?? "") : String(draft.data.options[param.name] ?? "")}
+                  onChange={next => alias ? draft.patch({ [alias]: next }) : draft.patch({ options: { ...draft.data.options, [param.name]: next } })}
+                />;
+              })}
+            </MoreParams>}
+          </ComposeBlock>
         </div>
 
-        <div className="ad-action-bar ad-music-actionbar">
-          <span className="text-[12px] text-muted-foreground">后台生成 · 自动保存到结果目录</span>
+        <footer className="cp-foot">
+          <div>{family?.family === "ace_music" ? <ModelCredit family={family.family} /> : "完成后自动保存到结果目录"}</div>
           <Button onClick={() => void run()}><Sparkles />{draft.data.mode === "cover" ? "开始翻唱" : draft.data.instrumental ? "生成纯音乐" : "创作音乐"}</Button>
-        </div>
+        </footer>
       </section>
 
-      <TaskResultsPanel scope="music" presentation="music" title="生成结果" footer="完成后自动保存到结果目录（右键可操作）" emptyText="创作完成的音乐会出现在这里" emptyHint="可直接试听生成结果" onRetry={props.onRetry} onReuse={props.onReuse} onNotice={props.onNotice}>
-        {task => <MusicResult task={task} onReuse={props.onReuse} onNotice={props.onNotice} />}
+      <TaskResultsPanel scope="music" presentation="music" title="生成结果" footer="右键作品可复制、另存或继续处理" emptyText="创作完成的音乐会出现在这里" emptyHint="可直接试听生成结果" onRetry={props.onRetry} onReuse={props.onReuse} onNotice={props.onNotice}>
+        {task => <MusicResult task={task} onNotice={props.onNotice} />}
       </TaskResultsPanel>
       <Dialog open={Boolean(matchPreview)} onOpenChange={(open) => { if (!open) setMatchPreview(null); }}>
         <DialogContent className="w-[min(620px,calc(100%-32px))]">
@@ -1046,70 +884,17 @@ export function MusicPage(props: {
   );
 }
 
-function MusicResult({ task, onReuse, onNotice }: { task: AppTask; onReuse?: (task: AppTask) => void; onNotice: (message: string) => void }) {
+function MusicResult({ task, onNotice }: { task: AppTask; onNotice: (message: string) => void }) {
   const tracks = (task.tracks?.length ? task.tracks : task.resultPath ? [{ name: "music.wav", path: task.resultPath, url: task.audioUrl || "" }] : []).slice(0, 1);
   const title = musicTaskTitle(task);
   const resultPath = tracks[0]?.path || "";
-  const contextMenuRef = useRef<HTMLDivElement>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
-
-  useEffect(() => {
-    if (!contextMenu) return;
-    const close = () => setContextMenu(null);
-    const onPointerDown = (event: PointerEvent) => {
-      if (!contextMenuRef.current?.contains(event.target as Node)) close();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("blur", close);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("blur", close);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [contextMenu]);
-
-  function openContextMenu(event: React.MouseEvent) {
-    if (!resultPath) return;
-    event.preventDefault();
-    const margin = 8;
-    const width = 184;
-    const height = onReuse ? 152 : 116;
-    setContextMenu({
-      x: Math.max(margin, Math.min(event.clientX, window.innerWidth - width - margin)),
-      y: Math.max(margin, Math.min(event.clientY, window.innerHeight - height - margin)),
-    });
-  }
-
-  async function runResultAction(action: "player" | "copy" | "reveal") {
-    setContextMenu(null);
-    try {
-      if (action === "player") {
-        stopAudio();
-        await native.openMusicPlayer(task.id, title);
-      } else if (action === "copy") {
-        await native.copyFileToClipboard(resultPath);
-        onNotice("已复制音乐文件，可在目标位置粘贴。");
-      } else {
-        await native.revealPath(resultPath);
-      }
-    } catch (error) {
-      resultActionError(error, onNotice);
-    }
-  }
+  const openMenu = useWorkMenu();
 
   return (
-    <div className="ad-music-result" onContextMenu={openContextMenu}>
+    <div className="ad-music-result">
       <div className="ad-music-result-tracks">
         {tracks.length > 0 ? (
-          tracks.map((track, index) => <WaveformPlayer key={track.path} src={track.url || convertFileSrc(track.path)} title={index === 0 ? title : `${title} · ${track.name}`} compact={tracks.length > 1} />)
+          tracks.map((track, index) => <WaveformPlayer key={track.path} src={track.url || convertFileSrc(track.path)} title={index === 0 ? title : `${title} · ${track.name}`} trackTitle={title} kind="music" path={track.path} tone="music" compact={tracks.length > 1} />)
         ) : (
           <div className="grid gap-1.5 rounded-[8px] border border-border bg-card px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -1125,52 +910,25 @@ function MusicResult({ task, onReuse, onNotice }: { task: AppTask; onReuse?: (ta
               )}
             </div>
             {task.textResult && (
-              <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-all font-mono text-[11px] leading-4 text-muted-foreground">
+              <pre className="max-h-24 overflow-hidden whitespace-pre-wrap break-all font-mono text-[12px] leading-4 text-muted-foreground">
                 {task.textResult}
               </pre>
             )}
           </div>
         )}
       </div>
-      <Button variant="ghost" size="icon" className="ad-music-result-delete" title="删除结果记录" aria-label="删除结果记录" onClick={() => {
-        void queue.remove(task.id).catch((error) => resultActionError(error, onNotice));
-      }}><X /></Button>
-      {task.warnings?.length ? (
-        <div className="ad-music-result-warnings" role="status" title={task.warnings.join("\n")}>
-          <AlertTriangle aria-hidden="true" />
-          <span>{task.warnings.join("；")}</span>
-        </div>
-      ) : null}
-      {contextMenu && createPortal(
-        <div
-          ref={contextMenuRef}
-          className="ad-result-context-menu"
-          role="menu"
-          aria-label="音乐结果操作"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          onContextMenu={event => event.preventDefault()}
-        >
-          <button type="button" role="menuitem" autoFocus onClick={() => void runResultAction("player")}>
-            <Disc3 />
-            <span>播放器播放</span>
+      <div className="ad-music-result-tools">
+        {resultPath && <SendToMenu payload={{ path: resultPath, title }} />}
+        {resultPath && (
+          <button type="button" className="ad-tone-btn" aria-label="更多操作" aria-haspopup="menu" title="更多操作" onClick={(event) => openMenu(event, task)}>
+            <Ellipsis className="size-3.5" />
           </button>
-          {onReuse && (
-            <button type="button" role="menuitem" onClick={() => { setContextMenu(null); onReuse(task); }}>
-              <CornerUpLeft />
-              <span>复用参数</span>
-            </button>
-          )}
-          <button type="button" role="menuitem" onClick={() => void runResultAction("copy")}>
-            <Copy />
-            <span>复制音乐</span>
-          </button>
-          <button type="button" role="menuitem" onClick={() => void runResultAction("reveal")}>
-            <FolderOpen />
-            <span>打开文件所在位置</span>
-          </button>
-        </div>,
-        document.body,
-      )}
+        )}
+        <button type="button" className="ad-tone-btn is-danger" title="删除结果记录" aria-label="删除结果记录" onClick={() => {
+          void queue.remove(task.id).catch((error) => resultActionError(error, onNotice));
+        }}><X className="size-3.5" /></button>
+      </div>
+      <TaskWarnings warnings={task.warnings} />
     </div>
   );
 }

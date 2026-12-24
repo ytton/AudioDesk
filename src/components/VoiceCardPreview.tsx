@@ -123,7 +123,7 @@ export function VoiceCardPreview(props: {
               {(grouped.length > 1 || group.lang !== "") && (
                 <div className="ad-preview-group-head">
                   <span className={`ad-lang-pill ${langPillClass(group.lang)}`}>{group.label}</span>
-                  <span className="text-[10.5px] tabular-nums text-muted-foreground">{group.items.length} 段</span>
+                  <span className="text-[11px] tabular-nums text-muted-foreground">{group.items.length} 段</span>
                 </div>
               )}
               <div className="grid gap-0.5">

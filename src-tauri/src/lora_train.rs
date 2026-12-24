@@ -35,6 +35,14 @@ const COMPANION_FILE: &str = "nar_lora_joint_v9.safetensors";
 const VOCAB_FILE: &str = "vocab.json";
 const MERGES_FILE: &str = "merges.txt";
 
+/// 训练器的 `ggml-cuda.dll` 依赖它们，但工具包里没带；缺了会静默退回 CPU，直到最后一步才失败。
+const CUDA_LIBS: &[&str] = &["cublas64_13.dll", "cublasLt64_13.dll"];
+const CUDA_RUNTIME_DIR: &str = "cuda-runtime";
+const CUDA_RUNTIME_ZIP: &str = "cudart-llama-bin-win-cuda-13.5-x64.zip";
+const CUDA_RUNTIME_URL: &str =
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13678/cudart-llama-bin-win-cuda-13.5-x64.zip";
+const CUDA_RUNTIME_SHA256: &str = "c2bf4cc202bfbaaa7a0b75f5082457c3811326947bb216059b72839d844e9cba";
+
 pub const REQUIRED_PACK_FILES: &[&str] = &[
     TOOLS_ARCHIVE,
     CHECKPOINT_FILE,
@@ -292,6 +300,8 @@ pub struct LoraTrainEnvStatus {
     pub pack_ready: bool,
     pub missing_files: Vec<String>,
     pub trainer_exe_ready: bool,
+    pub cuda_runtime_ready: bool,
+    pub cuda_runtime_dir: Option<String>,
     pub runs_dir: String,
     pub runs: Vec<SavedRunSummary>,
 }
@@ -373,7 +383,13 @@ impl LoraTrainManager {
         }
     }
 
-    pub fn start(&self, app: AppHandle, models_root: String, req: LoraTrainRequest) -> CmdResult<LoraTrainSnapshot> {
+    pub fn start(
+        &self,
+        app: AppHandle,
+        models_root: String,
+        cuda_hints: &[PathBuf],
+        req: LoraTrainRequest,
+    ) -> CmdResult<LoraTrainSnapshot> {
         {
             let guard = self.state.lock().unwrap();
             if guard.status == "running" {
@@ -395,6 +411,13 @@ impl LoraTrainManager {
             )
             .with_details(PACK_ID));
         }
+        let Some(cuda_dir) = find_cuda_runtime(&pack_dir, cuda_hints) else {
+            return Err(CommandError::operational(
+                "cuda_runtime_missing",
+                "没有找到 CUDA 13 运行库（cublas64_13.dll），训练器无法使用显卡。请先在训练页安装显卡运行库。",
+                "lora_train_start",
+            ));
+        };
 
         let dataset_path = PathBuf::from(&req.dataset_dir);
         if !dataset_path.is_dir() {
@@ -408,7 +431,7 @@ impl LoraTrainManager {
         if tracks.is_empty() {
             return Err(CommandError::operational(
                 "input",
-                "数据集目录中没有可训练的音频文件（支持 WAV/FLAC/MP3/M4A/OGG）",
+                "数据集目录中没有可训练的音频文件（支持 WAV/FLAC/MP3/M4A/AAC/OGG/OPUS）",
                 "lora_train_start",
             ));
         }
@@ -490,8 +513,9 @@ impl LoraTrainManager {
             checkpoints: list_checkpoints(&run_dir),
             logs: vec!["正在初始化 HOT-Step-CPP 原生 YuE2 联合训练任务…".into()],
         };
-        *self.state.lock().unwrap() = initial.clone();
+        // 先清标志再公布「运行中」：反过来的话，刚启动就点停止会被这里抹掉
         self.cancel_flag.store(false, Ordering::SeqCst);
+        *self.state.lock().unwrap() = initial.clone();
         emit_update(&app, &initial);
 
         let state_arc = Arc::clone(&self.state);
@@ -506,6 +530,7 @@ impl LoraTrainManager {
                 &cancel_arc,
                 &pid_arc,
                 &pack_dir,
+                &cuda_dir,
                 &dataset_path,
                 &run_dir,
                 &trigger,
@@ -613,10 +638,91 @@ fn ensure_trainer_exe(pack_dir: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "解压训练工具包后未找到 music-train.exe / ace-train.exe，请重新下载训练套件".into())
 }
 
-pub fn env_status(models_root: &str) -> LoraTrainEnvStatus {
+fn has_cuda_libs(dir: &Path) -> bool {
+    CUDA_LIBS.iter().all(|name| dir.join(name).is_file())
+}
+
+/// 依次查找：训练套件自带目录 → 已安装的引擎等提示目录 → NVIDIA 工具包 → 系统 PATH。
+pub fn find_cuda_runtime(pack_dir: &Path, hints: &[PathBuf]) -> Option<PathBuf> {
+    let mut dirs = vec![pack_dir.join(CUDA_RUNTIME_DIR), pack_dir.join(RUNTIME_DIR)];
+    dirs.extend(hints.iter().filter(|p| !p.as_os_str().is_empty()).cloned());
+    let toolkit = Path::new(r"C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA");
+    if let Ok(entries) = fs::read_dir(toolkit) {
+        for entry in entries.flatten() {
+            let bin = entry.path().join("bin");
+            dirs.push(bin.join("x64"));
+            dirs.push(bin);
+        }
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path));
+    }
+    dirs.into_iter().find(|dir| has_cuda_libs(dir))
+}
+
+fn sha256_hex(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    std::io::copy(&mut file, &mut hasher)?;
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// 下载 llama.cpp 官方发布的 CUDA 运行库，校验后放进训练套件目录。
+pub async fn install_cuda_runtime(app: AppHandle, models_root: &str, prefer_china_mirror: bool) -> CmdResult<String> {
+    const OP: &str = "lora_train_install_cuda";
+    static BUSY: AtomicBool = AtomicBool::new(false);
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err(CommandError::operational("busy", "显卡运行库正在安装", OP));
+    }
+    let result = async {
+        let io = |what: &str, e: std::io::Error| CommandError::operational("io", format!("{what}：{e}"), OP);
+        let pack_dir = PathBuf::from(models_root).join(PACK_DIR);
+        fs::create_dir_all(&pack_dir).map_err(|e| io("无法创建训练套件目录", e))?;
+        let zip = pack_dir.join(CUDA_RUNTIME_ZIP);
+        let never = AtomicBool::new(false);
+        let last = std::sync::atomic::AtomicU64::new(u64::MAX);
+        crate::proxy::download_with_progress_with_mirror(
+            CUDA_RUNTIME_URL,
+            &zip.display().to_string(),
+            &never,
+            prefer_china_mirror,
+            |done, total| {
+                let percent = done.saturating_mul(100).checked_div(total).unwrap_or(0);
+                if last.swap(percent, Ordering::Relaxed) != percent {
+                    let _ = app.emit("lora-cuda-progress", percent);
+                }
+            },
+        )
+        .await?;
+        let dest = pack_dir.join(CUDA_RUNTIME_DIR);
+        let unpack = tokio::task::spawn_blocking(move || -> CmdResult<String> {
+            let digest = sha256_hex(&zip).map_err(|e| io("无法读取下载的运行库", e))?;
+            if digest != CUDA_RUNTIME_SHA256 {
+                let _ = fs::remove_file(&zip);
+                return Err(CommandError::operational("checksum", "显卡运行库校验不一致，已丢弃，请重新下载", OP));
+            }
+            engine::extract_zip(&zip, &dest)?;
+            if !has_cuda_libs(&dest) {
+                return Err(CommandError::operational("invalid", "运行库解压后缺少 cublas64_13.dll", OP));
+            }
+            let _ = fs::remove_file(&zip);
+            Ok(dest.display().to_string())
+        });
+        unpack
+            .await
+            .map_err(|e| CommandError::operational("io", format!("解压运行库失败：{e}"), OP))?
+    }
+    .await;
+    BUSY.store(false, Ordering::SeqCst);
+    result
+}
+
+pub fn env_status(models_root: &str, cuda_hints: &[PathBuf]) -> LoraTrainEnvStatus {
     let pack_dir = PathBuf::from(models_root).join(PACK_DIR);
     let missing_files = missing_pack_files(&pack_dir);
     let trainer_exe_ready = find_trainer_exe(&pack_dir.join(RUNTIME_DIR)).is_some();
+    let cuda_runtime = find_cuda_runtime(&pack_dir, cuda_hints);
     let runs_dir = PathBuf::from(models_root).join(RUNS_SUBDIR);
     let runs = list_saved_runs(&runs_dir);
     LoraTrainEnvStatus {
@@ -625,6 +731,8 @@ pub fn env_status(models_root: &str) -> LoraTrainEnvStatus {
         pack_ready: missing_files.is_empty(),
         missing_files,
         trainer_exe_ready,
+        cuda_runtime_ready: cuda_runtime.is_some(),
+        cuda_runtime_dir: cuda_runtime.map(|p| p.display().to_string()),
         runs_dir: runs_dir.display().to_string(),
         runs,
     }
@@ -817,6 +925,20 @@ fn parse_sidecars(audio_path: &Path) -> (SidecarPayload, bool) {
     (out, has_sidecar)
 }
 
+/// 从 FLAC 的 STREAMINFO 头读取时长（只读前 42 字节，不解码）
+fn flac_duration_sec(path: &Path) -> Option<f64> {
+    let mut head = [0u8; 42];
+    fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    if &head[..4] != b"fLaC" || head[4] & 0x7f != 0 {
+        return None;
+    }
+    // 采样率 20 bit、声道 3 bit、位深 5 bit、总采样数 36 bit
+    let packed = u64::from_be_bytes(head[18..26].try_into().ok()?);
+    let sample_rate = packed >> 44;
+    let samples = packed & 0xf_ffff_ffff;
+    (sample_rate > 0 && samples > 0).then(|| samples as f64 / sample_rate as f64)
+}
+
 pub fn scan_dataset(dir: &str) -> CmdResult<Vec<DatasetTrack>> {
     let root = PathBuf::from(dir);
     if !root.is_dir() {
@@ -875,10 +997,10 @@ pub fn scan_dataset(dir: &str) -> CmdResult<Vec<DatasetTrack>> {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| file_name.clone());
         let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-        let duration_sec = if ext == "wav" {
-            files::wav_duration_sec(&path).map(f64::from)
-        } else {
-            None
+        let duration_sec = match ext.as_str() {
+            "wav" => files::wav_duration_sec(&path).map(f64::from),
+            "flac" => flac_duration_sec(&path),
+            _ => None,
         };
         let (sidecar, has_sidecar) = parse_sidecars(&path);
         let has_lrc = sidecar_path_with_suffix(&path, ".lrc").is_file();
@@ -1251,12 +1373,33 @@ pub fn build_pipeline_stages(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// 逐行读取子进程输出。必须一直读到结束：中途停下会让管道写满，训练进程随之卡死，
+/// 所以非 UTF-8 的行（如系统的本地编码报错）按有损解码处理，而不是当成读取结束。
+fn for_each_line(reader: impl Read, mut handle: impl FnMut(&str)) {
+    let mut buf = BufReader::new(reader);
+    let mut raw = Vec::new();
+    loop {
+        raw.clear();
+        match buf.read_until(b'\n', &mut raw) {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                let line = String::from_utf8_lossy(&raw);
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    handle(trimmed);
+                }
+            }
+        }
+    }
+}
+
 fn run_pipeline(
     app: &AppHandle,
     state: &Arc<Mutex<LoraTrainSnapshot>>,
     cancel: &Arc<AtomicBool>,
     active_pid: &Arc<Mutex<Option<u32>>>,
     pack_dir: &Path,
+    cuda_dir: &Path,
     dataset_dir: &Path,
     run_dir: &Path,
     trigger: &str,
@@ -1289,12 +1432,16 @@ fn run_pipeline(
         if let Some(parent) = exe.parent() {
             cmd.current_dir(parent);
         }
+        let path = std::env::var("PATH").unwrap_or_default();
+        cmd.env("PATH", format!("{};{path}", cuda_dir.display()));
         hide_console(&mut cmd);
 
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("无法启动训练进程 ({})：{e}", stage.id))?;
-        *active_pid.lock().unwrap() = Some(child.id());
+        let child_pid = child.id();
+        *active_pid.lock().unwrap() = Some(child_pid);
+        let cuda_failed = Arc::new(AtomicBool::new(false));
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -1306,12 +1453,12 @@ fn run_pipeline(
             let state_c = Arc::clone(state);
             let run_dir_c = run_dir.to_path_buf();
             let err_c = Arc::clone(&err_tail);
+            let cuda_failed_c = Arc::clone(&cuda_failed);
             std::thread::spawn(move || {
-                let buf = BufReader::new(reader);
-                for line in buf.lines().map_while(Result::ok) {
-                    let trimmed = line.trim();
-                    if trimmed.is_empty() {
-                        continue;
+                for_each_line(reader, |trimmed| {
+                    if trimmed.contains("CUDA backend did not load") && !cuda_failed_c.swap(true, Ordering::SeqCst) {
+                        // 训练器此时会改用 CPU 继续，几小时后才在最后一步失败，不如立刻停下
+                        kill_process_tree(child_pid);
                     }
                     if let Some(point) = parse_training_step(trimmed) {
                         let mut guard = state_c.lock().unwrap();
@@ -1327,14 +1474,14 @@ fn run_pipeline(
                             ),
                         );
                         emit_update(&app_c, &guard);
-                        continue;
+                        return;
                     }
                     if let Some((step, sub)) = parse_step_substage(trimmed) {
                         let mut guard = state_c.lock().unwrap();
                         guard.current_step = step;
                         guard.sub_stage = Some(format!("Step {step} · {sub}"));
                         emit_update(&app_c, &guard);
-                        continue;
+                        return;
                     }
                     if is_stderr {
                         let mut et = err_c.lock().unwrap();
@@ -1346,7 +1493,7 @@ fn run_pipeline(
                     let mut guard = state_c.lock().unwrap();
                     push_log(&mut guard, trimmed.to_string());
                     emit_update(&app_c, &guard);
-                }
+                });
             })
         };
 
@@ -1366,6 +1513,9 @@ fn run_pipeline(
 
         if cancel.load(Ordering::SeqCst) {
             return Err("用户已取消训练".into());
+        }
+        if cuda_failed.load(Ordering::SeqCst) {
+            return Err("显卡运行库加载失败，已停止训练以免改用 CPU 空跑。请更新 NVIDIA 驱动，或在训练页重新安装显卡运行库。".into());
         }
         if !status.success() {
             let tail = err_tail.lock().unwrap().join(" | ");
@@ -1445,6 +1595,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cuda_runtime_is_found_only_when_both_libs_exist() {
+        let pack = tempfile::tempdir().unwrap();
+        let engine_dir = tempfile::tempdir().unwrap();
+        let hints = vec![PathBuf::new(), engine_dir.path().to_path_buf()];
+        fs::write(engine_dir.path().join("cublas64_13.dll"), b"x").unwrap();
+        assert_ne!(find_cuda_runtime(pack.path(), &hints).as_deref(), Some(engine_dir.path()));
+        fs::write(engine_dir.path().join("cublasLt64_13.dll"), b"x").unwrap();
+        assert_eq!(find_cuda_runtime(pack.path(), &hints).as_deref(), Some(engine_dir.path()));
+        let own = pack.path().join(CUDA_RUNTIME_DIR);
+        fs::create_dir_all(&own).unwrap();
+        for name in CUDA_LIBS {
+            fs::write(own.join(name), b"x").unwrap();
+        }
+        assert_eq!(find_cuda_runtime(pack.path(), &hints), Some(own));
+    }
+
+    #[test]
+    fn line_reader_survives_non_utf8_output() {
+        let raw: &[u8] = b"first\n\xc4\xe3\xba\xc3 gbk\r\n\n{\"stage\":\"joint\"}\nlast";
+        let mut lines = Vec::new();
+        for_each_line(raw, |line| lines.push(line.to_string()));
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0], "first");
+        assert!(lines[1].ends_with("gbk"));
+        assert_eq!(lines[3], "last");
+    }
+
+    #[test]
     fn formats_and_parses_hotstep_sidecars_roundtrip() {
         let dir = tempfile::tempdir().unwrap();
         let wav = dir.path().join("feat. jo.demo.wav");
@@ -1474,6 +1652,21 @@ mod tests {
         assert!(!tracks[0].instrumental);
         assert!(tracks[0].has_sidecar);
         assert!(tracks[0].has_lrc);
+    }
+
+    #[test]
+    fn reads_flac_duration_from_streaminfo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.flac");
+        let mut head = vec![0u8; 42];
+        head[..4].copy_from_slice(b"fLaC");
+        head[7] = 34;
+        let packed: u64 = (44_100 << 44) | (1 << 41) | (15 << 36) | (44_100 * 90);
+        head[18..26].copy_from_slice(&packed.to_be_bytes());
+        fs::write(&path, &head).unwrap();
+        assert_eq!(flac_duration_sec(&path), Some(90.0));
+        fs::write(&path, b"flac").unwrap();
+        assert_eq!(flac_duration_sec(&path), None);
     }
 
     #[test]

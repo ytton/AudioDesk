@@ -68,4 +68,15 @@ describe("operation model defaults", () => {
     expect(sfx[0].packages.some(pkg => pkg.id === "stable_audio_3_small_sfx_q8_0")).toBe(true);
     expect(sfx.some(family => family.family === "controlfoley")).toBe(true);
   });
+
+  it("never offers component packages such as a VAE as a selectable model", () => {
+    const yue2 = modelsForOperation("music").find(family => family.family === "yue2")!;
+    expect(yue2.packages.map(pkg => pkg.id)).toEqual(["yue2_main_q8_0", "yue2_main_bf16", "yue2_main_q4_0"]);
+    for (const { id } of MODEL_OPERATIONS) {
+      for (const family of modelsForOperation(id)) expect(family.packages.filter(pkg => /_vae_/.test(pkg.id))).toEqual([]);
+    }
+    // 旧草稿里存着 VAE 时退回真正的主模型
+    const selection = { ...blank, familyId: "yue2", packageId: "yue2_vae_f16" };
+    expect(resolvePageModel(modelsForOperation("music"), new Set(["yue2_main_q8_0", "yue2_vae_f16"]), selection, "").pkg?.id).toBe("yue2_main_q8_0");
+  });
 });

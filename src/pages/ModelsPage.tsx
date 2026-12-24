@@ -28,6 +28,8 @@ import LOGOS_RAW from "@/data/model-logos.json";
 
 const LOGOS = LOGOS_RAW as Record<string, string>;
 import { enqueueModelDownload, isActiveModelDownload, modelDownloadKey } from "@/lib/modelDownloads";
+import { openContextMenu } from "@/lib/contextMenu";
+import { copyText, reportError } from "@/lib/fileActions";
 import { native } from "@/lib/native";
 import { removeExclusivePackageFiles } from "@/lib/packages";
 import { queue } from "@/lib/queue";
@@ -210,7 +212,7 @@ export function ModelsPage(props: {
       </div>
       {verify.length > 0 && (
         <p className="mb-2 text-[12px] text-muted-foreground">
-          建议先装小模型验证：{verify.map((v) => v.pkg.id).join("、")}
+          第一次使用？先装一个小模型试试：{verify.map((v) => v.family.display_name || v.pkg.display_name || v.pkg.id).join("、")}
         </p>
       )}
       {draft.error && <p role="status" className="mb-2 text-[12px] text-warning">{draft.error}</p>}
@@ -239,7 +241,7 @@ export function ModelsPage(props: {
               <article
                 key={f.family}
                 className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 overflow-hidden rounded-[8px] border bg-card transition-colors ${
-                  open ? "border-primary/35 shadow-[0_5px_18px_rgba(24,67,122,0.08)]" : "border-border hover:border-[#b7c5d9]"
+                  open ? "border-primary/35 shadow-md" : "border-border hover:border-border-strong"
                 }`}
               >
                 <div className="pl-3.5">
@@ -259,13 +261,12 @@ export function ModelsPage(props: {
                   <span className="flex min-w-0 items-center gap-2">
                     <strong className="truncate text-[14px] font-semibold">{f.display_name}</strong>
                     {anyInstalled.length > 0 && (
-                      <span className="flex shrink-0 items-center gap-1 text-[11px] text-success">
-                        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                      <span className="shrink-0 text-[12px] text-success">
                         已安装 {anyInstalled.length}
                       </span>
                     )}
                   </span>
-                  <span className="truncate text-[11.5px] text-muted-foreground" title={f.description}>
+                  <span className="truncate text-[12px] text-muted-foreground" title={f.description}>
                     {f.description || `${f.packages.length} 个可用版本`}
                   </span>
                   <span className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -275,7 +276,7 @@ export function ModelsPage(props: {
                     {(f.tasks.length ? f.tasks : [f.category]).length > 3 && (
                       <span className="ad-chip">+{(f.tasks.length ? f.tasks : [f.category]).length - 3}</span>
                     )}
-                    <span className="text-[11.5px] text-muted-foreground">{f.packages.length} 个版本</span>
+                    <span className="text-[12px] text-muted-foreground">{f.packages.length} 个版本</span>
                   </span>
                 </button>
                 <div className="flex items-center gap-2.5 pr-3.5">
@@ -301,6 +302,17 @@ export function ModelsPage(props: {
                       const resumable = task && ["failed", "cancelled", "interrupted", "paused"].includes(task.status);
                       return (
                         <div key={pkg.id} ref={node => { if (node) packageRefs.current.set(pkg.id, node); else packageRefs.current.delete(pkg.id); }}
+                          onContextMenu={(event) => openContextMenu(event, { label: `${pkg.display_name || pkg.id} 的操作`, entries: [
+                            active && { id: "pause", label: "暂停下载", icon: Pause, disabled: task.status === "pausing" || task.status === "cancelling", run: () => queue.requestPause(task.id) },
+                            !active && !ready && pkg.download?.kind !== "unsupported" && { id: "install", label: resumable ? "继续下载" : "下载", icon: Download, disabled: !props.settings.paths.modelsRoot, run: () => install(pkg, Boolean(resumable)) },
+                            !active && !ready && { id: "import", label: "导入本地文件…", icon: Upload, run: () => openImport(pkg) },
+                            ready && { id: "folder", label: "打开模型目录", icon: FolderOpen, run: () => void native.openPath(packageLocalDir(props.settings.paths.modelsRoot, pkg)).catch(reportError) },
+                            "separator",
+                            pkg.download?.kind !== "unsupported" && { id: "links", label: "查看下载链接…", icon: Link2, run: () => setLinksPkg(pkg) },
+                            { id: "copy-id", label: "复制模型 ID", icon: Copy, run: () => copyText(pkg.id, "已复制模型 ID") },
+                            "separator",
+                            ready && { id: "remove", label: "删除模型…", icon: Trash2, danger: true, run: () => setDeletePkg({ family: f, pkg }) },
+                          ] })}
                           className={`grid grid-cols-[minmax(240px,1fr)_auto_auto] items-center gap-3 py-2.5 ${index > 0 ? "border-t border-border/80" : ""}`}>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
@@ -308,7 +320,7 @@ export function ModelsPage(props: {
                               {isLocalModelId(pkg.id) && <span className="ad-chip shrink-0" title="本地导入的微调模型">本地</span>}
                               {pkg.id === rec?.id && <span className="ad-chip ad-chip-primary shrink-0">推荐</span>}
                             </div>
-                            <p className="mt-0.5 truncate text-[11.5px] text-muted-foreground" title={pkg.id}>
+                            <p className="mt-0.5 truncate text-[12px] text-muted-foreground" title={pkg.id}>
                               {pkg.precision || pkg.format || "默认精度"} · {pkg.id}
                             </p>
                             {task && !ready && task.status !== "completed" && (
@@ -329,7 +341,7 @@ export function ModelsPage(props: {
                           <div className="flex items-center gap-3">
                             <RatingGroup option={modelRatings({ ...pkg, sizeBytes: pkgSize ?? undefined })} />
                             <span
-                              className="w-[92px] shrink-0 text-right text-[11.5px] tabular-nums text-secondary"
+                              className="w-[92px] shrink-0 text-right text-[12px] tabular-nums text-secondary"
                               title="模型包大小包含共享文件；已下载的文件可复用。"
                             >
                               {pkgSize ? formatBytes(pkgSize) : "大小未知"}
@@ -414,8 +426,8 @@ export function ModelsPage(props: {
             {(linksPkg ? modelDownloadLinks(linksPkg) : []).map((item) => (
               <div key={item.file} className="grid grid-cols-[minmax(0,1fr)_34px] gap-2">
                 <div className="min-w-0 rounded-[8px] border border-border bg-muted/40 px-2.5 py-2">
-                  <p className="truncate text-[12.5px] font-medium" title={item.file}>{item.name}</p>
-                  <p className="truncate text-[11px] text-muted-foreground" title={item.url}>{item.url}</p>
+                  <p className="truncate text-[13px] font-medium" title={item.file}>{item.name}</p>
+                  <p className="truncate text-[12px] text-muted-foreground" title={item.url}>{item.url}</p>
                 </div>
                 <Button
                   variant="outline"
@@ -436,8 +448,8 @@ export function ModelsPage(props: {
             <div className="grid gap-2 rounded-[8px] border border-border bg-muted/30 p-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[12.5px] font-medium">IDM 下载命令</p>
-                  <p className="text-[11px] text-muted-foreground">可选方案：逐行运行，只添加当前文件，不启动其他排队任务。</p>
+                  <p className="text-[13px] font-medium">IDM 下载命令</p>
+                  <p className="text-[12px] text-muted-foreground">可选方案：逐行运行，只添加当前文件，不启动其他排队任务。</p>
                 </div>
                 <Button
                   variant="outline"
@@ -454,7 +466,7 @@ export function ModelsPage(props: {
                   复制 IDM 命令
                 </Button>
               </div>
-              <pre className="tool-scroll max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-card px-2 py-1.5 text-[10.5px] leading-4 text-muted-foreground">
+              <pre className="tool-scroll max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-[6px] bg-card px-2 py-1.5 text-[11px] leading-4 text-muted-foreground">
                 {modelDownloadIdmCommandText(linksPkg, packageLocalDir(props.settings.paths.modelsRoot, linksPkg))}
               </pre>
             </div>

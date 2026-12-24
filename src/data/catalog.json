@@ -112,6 +112,178 @@
       "recommended_package": "yue2_lora_trainer_pack"
     },
     {
+      "family": "ace_music",
+      "display_name": "ACE Music v1 Flash",
+      "description": "ACE Music 的开源新一代音乐模型：按风格描述和歌词生成带人声的歌曲或纯音乐，48 kHz 立体声，最长 10 分钟。需要 audio.cpp v0.9.9 或更新的引擎。",
+      "category": "audio_generation",
+      "status": "experimental",
+      "tasks": [
+        "music"
+      ],
+      "modes": [
+        "offline"
+      ],
+      "languages": [
+        "auto"
+      ],
+      "capabilities": {
+        "music": [
+          "instrumental",
+          "lyrics"
+        ]
+      },
+      "options": {
+        "request": [
+          {
+            "name": "lyrics",
+            "type": "string",
+            "description": "Lyrics with optional section labels; empty selects instrumental music.",
+            "required": false
+          },
+          {
+            "name": "duration_sec",
+            "type": "float",
+            "description": "Requested music duration in seconds.",
+            "min": 0.08,
+            "max": 600,
+            "default": 30,
+            "required": false
+          },
+          {
+            "name": "language",
+            "type": "string",
+            "description": "Lyric language code; auto uses the model's plan, with zxx for instrumental music.",
+            "default": "auto",
+            "required": false
+          },
+          {
+            "name": "generate_score",
+            "type": "bool",
+            "description": "Generate an ABC score before the music-token stage.",
+            "default": false,
+            "required": false
+          },
+          {
+            "name": "seed",
+            "type": "int",
+            "description": "Generation seed.",
+            "min": 0,
+            "max": 4294967295,
+            "default": 42,
+            "required": false
+          },
+          {
+            "name": "num_inference_steps",
+            "type": "int",
+            "description": "Flow solver intervals.",
+            "min": 1,
+            "default": 15,
+            "required": false
+          },
+          {
+            "name": "sampler_mode",
+            "type": "enum",
+            "description": "Flow integration method.",
+            "values": [
+              "euler",
+              "ab3"
+            ],
+            "default": "ab3",
+            "required": false
+          },
+          {
+            "name": "loop_depth",
+            "type": "int",
+            "description": "Number of visits to the shared language-model core, each with independent cache state.",
+            "min": 1,
+            "max": 3,
+            "default": 2,
+            "required": false
+          }
+        ],
+        "session": [
+          {
+            "name": "lora",
+            "type": "string",
+            "description": "Path to a HoppouAI-format ACE Music Flash LM adapter file or the folder containing hoppouai-flash-lm-lora.safetensors. Relative paths resolve against the model root.",
+            "required": false
+          },
+          {
+            "name": "lora_scale",
+            "type": "float",
+            "description": "LM adapter strength. Zero disables merging. Reload the session after changing this value.",
+            "default": 1.0,
+            "min": 0,
+            "required": false
+          },
+          {
+            "name": "mem_saver_level",
+            "type": "int",
+            "description": "Level 0 keeps defaults. Level 1 and above use CPU text encoding and cap VAE tiles at 64 frames. Level 2 and above also enable stage release offline. Cannot be combined with mem_saver.",
+            "default": 0,
+            "required": false
+          }
+        ],
+        "load": []
+      },
+      "packages": [
+        {
+          "id": "ace_music_v1_flash_q8_0",
+          "display_name": "ACE Music v1 Flash Q8_0",
+          "default": true,
+          "format": "gguf",
+          "precision": "q8_0",
+          "target_directory": "ACE-Music-V1-Flash-GGUF",
+          "files": [
+            "ace-music-v1-flash-q8_0.gguf"
+          ],
+          "download": {
+            "kind": "huggingface_snapshot",
+            "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+            "revision": "main",
+            "gated": false
+          }
+        },
+        {
+          "id": "ace_music_v1_flash_q4_0",
+          "display_name": "ACE Music v1 Flash Q4_0",
+          "default": false,
+          "format": "gguf",
+          "precision": "q4_0",
+          "target_directory": "ACE-Music-V1-Flash-GGUF",
+          "files": [
+            "ace-music-v1-flash-q4_0.gguf"
+          ],
+          "download": {
+            "kind": "huggingface_snapshot",
+            "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+            "revision": "main",
+            "gated": false
+          }
+        },
+        {
+          "id": "ace_music_v1_flash_f16",
+          "display_name": "ACE Music v1 Flash F16",
+          "default": false,
+          "format": "gguf",
+          "precision": "f16",
+          "target_directory": "ACE-Music-V1-Flash-GGUF",
+          "files": [
+            "ace-music-v1-flash-f16.gguf"
+          ],
+          "download": {
+            "kind": "huggingface_snapshot",
+            "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+            "revision": "main",
+            "gated": false
+          }
+        }
+      ],
+      "builtin_voices": [],
+      "default_voice": "",
+      "recommended_package": "ace_music_v1_flash_q8_0"
+    },
+    {
       "family": "ace_step",
       "display_name": "ACE-Step",
       "description": "Open-source ACE-Step 1.5 music generation model for text-to-music and lyrics-to-song workflows across 50+ languages, with editing routes such as cover generation, repainting, continuation, stem extraction, and vocal-to-BGM conversion.",

@@ -1,0 +1,111 @@
+/* 生成页的「稿纸」。与播放器窗口同一套语言：一张纸、细线分段、文字直接写在纸上。前缀 cp-。 */
+.cp-sheet { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+
+/* 页眉：模型 + 模式 */
+.cp-bar { display: flex; min-height: 50px; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.cp-models { display: flex; min-width: 0; flex: 1; align-items: center; gap: 2px; }
+.cp-models > * { min-width: 0; flex: 0 1 auto; }
+.cp-models .ui-field { width: auto; max-width: 100%; min-height: 32px; border-color: transparent; background: none; }
+.cp-models .ui-field:hover:not(:disabled), .cp-models .ui-field:is([data-state="open"], [aria-expanded="true"]) { background: var(--field); }
+.cp-models input.ui-field { min-width: 110px; field-sizing: content; }
+.cp-models input.ui-field[aria-expanded="true"] { min-width: 210px; }
+/* 安装状态属于具体版本，模型名旁边不再重复 */
+.cp-models > :last-child { min-width: 132px; }
+.cp-family :is(.ui-tag, span:has(> .ui-tag)) { display: none; }
+.cp-family input.ui-field[aria-expanded="false"] { padding-right: 32px; }
+.cp-family .ui-field, .cp-family.ui-field { font-weight: 600; }
+.cp-tabs { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: 8px; background: var(--field); }
+.cp-tabs button { display: inline-flex; height: 26px; align-items: center; gap: 5px; padding: 0 11px; border: 0; border-radius: 6px; background: none; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.cp-tabs button:hover:not([aria-selected="true"]) { color: var(--ink); }
+.cp-tabs button[aria-selected="true"] { background: var(--track-on); box-shadow: var(--shadow-1); color: var(--ink); font-weight: 500; }
+
+/* 正文 */
+.cp-body { flex: 1; padding: 0 16px 0 22px; }
+.cp-status { margin: 0; padding: 12px 0 0; color: var(--color-warning); font-size: 12px; }
+.cp-block { position: relative; display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px 0 20px; }
+.cp-block + .cp-block { border-top: 1px solid var(--line); }
+.cp-head { display: flex; min-height: 28px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.cp-head h3 { margin: 0; color: var(--ink-3); font-size: 12px; font-weight: 500; }
+.cp-head h3 em { margin-left: 10px; font-style: normal; font-weight: 400; }
+.cp-block:focus-within > .cp-head h3 { color: var(--ink); }
+.cp-tools { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; margin-right: -6px; }
+.cp-tools .sd-tool { gap: 5px; padding: 0 7px; white-space: nowrap; }
+.cp-tools .sd-tool:disabled { opacity: 0.4; pointer-events: none; }
+.cp-tools .sd-tool svg { width: 14px; height: 14px; }
+
+.cp-title, .cp-text { display: block; width: 100%; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--ink); caret-color: var(--tone, var(--primary)); outline: none; }
+.cp-title { height: 34px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.cp-text { min-height: 54px; font-family: inherit; font-size: 15px; line-height: 1.8; field-sizing: content; resize: none; overflow-wrap: anywhere; }
+.cp-text.is-script { min-height: 132px; font-size: 17px; line-height: 1.85; }
+.cp-text.is-verse { min-height: 196px; font-size: 16px; line-height: 1.9; }
+.cp-text.is-note { min-height: 52px; font-size: 14px; }
+:is(.cp-title, .cp-text)::placeholder { color: color-mix(in srgb, var(--ink-3) 72%, transparent); opacity: 1; }
+.cp-title::placeholder { font-weight: 500; }
+
+/* 可点的词：不描边，一眼能看出是辅助 */
+.cp-words { display: flex; flex-wrap: wrap; gap: 6px; margin-left: -2px; }
+.cp-words button { display: inline-flex; min-height: 26px; align-items: center; gap: 4px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--field); color: var(--ink-2); font-size: 12px; transition: background 0.12s, color 0.12s; }
+.cp-words button:hover { background: var(--field-hover); color: var(--ink); }
+.cp-words button:is(.is-on, [aria-pressed="true"]) { background: color-mix(in srgb, var(--tone, var(--primary)) var(--tint), var(--card)); color: var(--tone, var(--color-accent-foreground)); font-weight: 500; }
+.cp-words svg { width: 12px; height: 12px; }
+
+.cp-switch { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px; cursor: pointer; }
+.cp-switch > span { display: grid; min-width: 0; }
+.cp-switch em { color: var(--ink-3); font-size: 12px; font-style: normal; }
+.cp-tools .cp-switch { gap: 8px; padding: 0 6px; color: var(--ink-2); font-size: 12px; }
+
+.cp-params { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 12px 14px; align-items: end; }
+.cp-block .ad-field > span:first-child { color: var(--ink-3); }
+.cp-more > summary { display: inline-flex; align-items: center; gap: 4px; margin-left: -6px; padding: 4px 6px; border-radius: 6px; color: var(--ink-3); font-size: 12px; cursor: pointer; list-style: none; }
+.cp-more > summary::-webkit-details-marker, .cp-more > summary::before { display: none; }
+.cp-more > summary:hover { background: var(--hover); color: var(--ink); }
+.cp-more > summary svg { width: 13px; height: 13px; transition: transform 0.15s; }
+.cp-more[open] > summary svg { transform: rotate(180deg); }
+.cp-more > .cp-params { padding-top: 10px; }
+
+/* 选文件：空的时候是一块可拖入的浅底，有文件后只剩按钮 */
+.cp-drop { display: flex; width: 100%; min-height: 104px; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; border: 0; border-radius: 10px; background: var(--field); color: var(--ink-2); font-size: 13px; text-align: center; transition: background 0.12s; }
+button.cp-drop:hover { background: var(--field-hover); color: var(--ink); }
+.cp-drop > svg { width: 18px; height: 18px; color: var(--ink-3); }
+.cp-drop small { color: var(--ink-3); font-size: 12px; }
+.cp-drop > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.cp-row { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 6px; }
+
+.cp-voice { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.cp-voice > :nth-child(2) { min-width: 0; flex: 1; }
+.cp-note { display: flex; min-width: 0; align-items: center; gap: 6px; margin: 0; color: var(--ink-3); font-size: 12px; line-height: 1.6; }
+.cp-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-line { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--ink-3); font-size: 12px; }
+
+.cp-lora { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 0.6fr) auto; align-items: end; gap: 14px; }
+.cp-lora > .ui-slider { height: 34px; }
+
+/* 需要先装点什么：一句话 + 一个按钮，不用整块警告色 */
+.cp-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px; border-radius: 10px; background: var(--field); color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.cp-ask > span { min-width: 0; flex: 1 1 220px; }
+.cp-sub { width: 100%; height: 34px; min-width: 0; padding: 0; border: 0; background: none; color: var(--ink-2); font-size: 13px; outline: none; }
+.cp-sub::placeholder { color: color-mix(in srgb, var(--ink-3) 72%, transparent); opacity: 1; }
+.cp-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+/* 时间线片段：一行一段，动作跟在名字下面 */
+.cp-clip { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 14px; padding: 12px 0; }
+.cp-clip + .cp-clip { border-top: 1px solid var(--line); }
+.cp-clip p { min-width: 0; margin: 0; overflow: hidden; color: var(--ink-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.cp-clip p:first-child { color: var(--ink); font-size: 14px; font-weight: 500; }
+.cp-clip time { text-align: right; color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; line-height: 21px; }
+.cp-clip > .cp-tools { grid-column: 1 / -1; justify-content: flex-start; margin: 4px 0 0 -7px; }
+
+/* 页脚 */
+.cp-foot { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px 12px 22px; border-top: 1px solid var(--line); }
+.cp-foot > div, .cp-foot > p { min-width: 0; margin: 0; overflow: hidden; color: var(--ink-3); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.cp-foot > .cp-actions { display: flex; flex: none; align-items: center; gap: 8px; overflow: visible; }
+.cp-foot > p > svg { display: inline; margin-right: 6px; vertical-align: -2px; }
+.cp-foot > button { min-width: 124px; height: 36px; flex: none; }
+
+/* 直接放在底板上的列：浅底在灰底上会发闷，换成纸色 */
+.ad-lab-side, .ad-train-layout > .ad-train-col, .ad-work > .ad-result { --field: var(--card); --field-hover: color-mix(in srgb, var(--card) 60%, var(--surface)); }
+
+/* 结果列：像播放器的播放列表一样直接排在底板上 */
+.ad-work:has(> .cp-sheet) { gap: 20px; }
+.ad-work > .ad-result { padding: 4px 0 0; border: 0; background: none; }
+.ad-result .ad-speech-results-list { gap: 0; }
+.ad-result .ad-speech-task-shell, .ad-result .ad-speech-task-shell:hover { padding: 12px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }

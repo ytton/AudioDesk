@@ -112,12 +112,12 @@ export function SaveCardDialog(props: {
                 }))} />
             </label>
             {targetVoice && (
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[12px] text-muted-foreground">
                 当前代表段是「{primaryTone || "未知"}」。
               </p>
             )}
             {overwrites.length > 0 && (
-              <p className="text-[11px] text-warning">
+              <p className="text-[12px] text-warning">
                 将覆盖原有语气：{overwrites.map((tone) => `「${tone}」`).join("、")}。
                 {overwritesPrimary
                   ? "代表段会换成这次的新录音，原代表段降级为普通语气保留，不会丢。"
@@ -127,8 +127,8 @@ export function SaveCardDialog(props: {
           </div>
         )}
 
-        {blocked && <p className="text-[11px] text-warning">{blocked}</p>}
-        <p className="text-[11px] text-muted-foreground">转录词必须与各自录音逐字一致，克隆效果才有保障。</p>
+        {blocked && <p className="text-[12px] text-warning">{blocked}</p>}
+        <p className="text-[12px] text-muted-foreground">转录词必须与各自录音逐字一致，克隆效果才有保障。</p>
 
         <div className="flex justify-end gap-2">
           <Button variant="outline" disabled={props.saving} onClick={props.onClose}>取消</Button>

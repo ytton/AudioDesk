@@ -1,24 +1,25 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { AudioLines, Copy, CornerUpLeft, FileAudio, Film, FolderOpen, ListMusic, Sparkles, X } from "lucide-react";
+import { Ellipsis, FolderOpen, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { PackageSelect } from "@/components/PackageSelect";
+import { SendToMenu } from "@/components/SendToMenu";
 import { TaskResultsPanel } from "@/components/TaskResultsPanel";
 import { WaveformPlayer } from "@/components/WaveformPlayer";
+import { ComposeBlock, ComposeText, ComposeTitle, ModelBar, MoreParams, ParamField } from "@/components/Compose";
 import { Button } from "@/components/ui/button";
-import { Input, Textarea } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { usePersistedDraft } from "@/lib/drafts";
 import { executeSfx } from "@/lib/jobs";
 import { modelsForOperation } from "@/lib/modelDefaults";
-import { modelFamilyItems, preferredInstalledPackage } from "@/lib/modelOptions";
+import { preferredInstalledPackage } from "@/lib/modelOptions";
 import { native } from "@/lib/native";
 import { notifyIfHidden, queue } from "@/lib/queue";
 import { resultActionError } from "@/lib/taskResults";
 import type { AppTask, ReusePayload, Settings } from "@/lib/types";
 import { useInstalledModels } from "@/lib/useInstalledModels";
+import { useWorkMenu } from "@/lib/workMenu";
 import { useModelSelection } from "@/lib/useModelSelection";
 
 const AUDIO_FILTER = [["音频", ["wav", "mp3", "flac", "m4a", "aac", "ogg", "opus", "wma"]]] as [string, string[]][];
@@ -141,6 +142,11 @@ export function SfxPage(props: {
 
   useEffect(() => {
     if (!props.reuse || props.reuse.page !== "sfx" || !draft.ready) return;
+    if (props.reuse.prefill) {
+      draft.patch(props.reuse.snapshot as Partial<typeof draft.data>);
+      props.onReuseConsumed?.();
+      return;
+    }
     const s = props.reuse.snapshot;
     draft.setData((prev) => ({
       ...prev,
@@ -284,53 +290,29 @@ export function SfxPage(props: {
 
   return (
     <div className="ad-work ad-music-work">
-      <section className="ad-panel ad-input-panel ad-music-studio">
-        <div className="ad-form tool-scroll ad-music-form">
-          {draft.error && <p role="status" className="text-[12px] text-warning">{draft.error}</p>}
-          {installedError && <p role="status" className="text-[12px] text-warning">{installedError}</p>}
+      <section className="cp-sheet" style={{ "--tone": "var(--sfx)" } as React.CSSProperties}>
+        <ModelBar
+          label="音效模型"
+          available={available}
+          family={family}
+          packageId={pkg?.id}
+          installed={installed}
+          installedReady={installedReady}
+          onFamily={(familyId) => {
+            const next = available.find((item) => item.family === familyId);
+            const rec = next ? preferredInstalledPackage(next, installed) : undefined;
+            draft.patch({ familyId, packageId: rec?.id ?? "", modelDefault: props.settings.modelDefaults?.sfx || "" });
+          }}
+          onPackage={(packageId) => draft.patch({ packageId, modelDefault: props.settings.modelDefaults?.sfx || "" })}
+        />
 
-          <section className="ad-music-modelbar" aria-label="音效模型">
-            <div className="ad-music-model-select">
-              <label className="ad-field">
-                <span>模型</span>
-                <AppSelect
-                  value={family?.family ?? ""}
-                  onValueChange={(familyId) => {
-                    const next = available.find((item) => item.family === familyId);
-                    const rec = next ? preferredInstalledPackage(next, installed) : undefined;
-                    draft.patch({
-                      familyId,
-                      packageId: rec?.id ?? "",
-                      modelDefault: props.settings.modelDefaults?.sfx || "",
-                    });
-                  }}
-                  placeholder="选择模型"
-                  items={modelFamilyItems(available, installedReady ? installed : undefined)}
-                />
-              </label>
-              <PackageSelect
-                family={family}
-                value={pkg?.id}
-                installed={installed}
-                installedReady={installedReady}
-                onChange={(packageId) => draft.patch({ packageId, modelDefault: props.settings.modelDefaults?.sfx || "" })}
-              />
-            </div>
-            <span className="ad-chip ad-chip-success">本地生成</span>
-          </section>
+        <div className="cp-body tool-scroll">
+          {draft.error && <p role="status" className="cp-status">{draft.error}</p>}
+          {installedError && <p role="status" className="cp-status">{installedError}</p>}
 
-          <section className="ad-music-section">
-            <div className="ad-music-section-head">
-              <div><AudioLines /><span>音效描述</span></div>
-              <span>{family?.languages.includes("en") && !family.languages.includes("auto") ? "建议使用英文描述细节" : "描述动作、材质与环境空间"}</span>
-            </div>
-            <Input
-              value={draft.data.title}
-              onChange={(event) => draft.patch({ title: event.target.value })}
-              placeholder="音效名称（可选，如：木门推开）"
-            />
-            <Textarea
-              className="min-h-[96px] resize-y"
+          <ComposeBlock>
+            <ComposeTitle value={draft.data.title} onChange={(event) => draft.patch({ title: event.target.value })} placeholder="未命名音效" aria-label="音效名称（可选）" />
+            <ComposeText
               value={draft.data.prompt}
               onChange={(event) => draft.patch({ prompt: event.target.value })}
               onKeyDown={(event) => {
@@ -339,29 +321,25 @@ export function SfxPage(props: {
                   run();
                 }
               }}
-              placeholder="例如：Wooden door creaking open slowly in a quiet room, close-up realistic foley"
+              aria-label="音效描述"
+              placeholder={family?.languages.includes("en") && !family.languages.includes("auto")
+                ? "用英文描述发声的物体、动作和空间，例如 Wooden door creaking open slowly in a quiet room"
+                : "描述发声的物体、动作和空间，例如：安静房间里，木门缓缓推开"}
             />
-            <p className="ad-music-hint">
-              推荐写明发声主体、动作方式与空间混响；Stable Audio 3 Small SFX 轻量快速，适合纯文本音效素材。
-            </p>
-            <div className="ad-music-chips" aria-label="常见音效预设">
+            <div className="cp-words" role="group" aria-label="常见音效">
               {SFX_PRESETS.map((preset) => (
-                <button
-                  type="button"
-                  key={preset.label}
-                  onClick={() => draft.patch({ prompt: preset.prompt, duration: preset.duration })}
-                  title={preset.prompt}
-                >
-                  {preset.label}
-                </button>
+                <button type="button" key={preset.label} aria-pressed={draft.data.prompt === preset.prompt} onClick={() => draft.patch({ prompt: preset.prompt, duration: preset.duration })} title={preset.prompt}>{preset.label}</button>
               ))}
             </div>
-          </section>
+          </ComposeBlock>
 
           {isFoley && (
-            <section
+            <ComposeBlock
               ref={dropZoneRef}
-              className={`ad-music-section ad-cover-source${draggingMedia ? " is-dragging" : ""}`}
+              className={draggingMedia ? "ad-cover-source is-dragging" : "ad-cover-source"}
+              title="参考视频"
+              note="可选，音效会对上画面动作"
+              tools={draft.data.videoFile && <button type="button" className="sd-tool" onClick={() => draft.patch({ videoFile: "" })}>移除</button>}
               onDragEnter={(event) => { event.preventDefault(); setDraggingMedia(true); }}
               onDragOver={(event) => { event.preventDefault(); setDraggingMedia(true); }}
               onDragLeave={(event) => {
@@ -377,39 +355,28 @@ export function SfxPage(props: {
                 else props.onNotice("请拖入 MP4、MOV、MKV 等视频文件。");
               }}
             >
-              <div className="ad-music-section-head">
-                <div><Film /><span>参考视频（可选 · 画面同步拟音）</span></div>
-                {draft.data.videoFile && (
-                  <Button variant="ghost" size="sm" onClick={() => draft.patch({ videoFile: "" })}>移除</Button>
-                )}
-              </div>
               {draft.data.videoFile ? (
-                <div className="flex items-center justify-between gap-2 rounded-[8px] border border-border bg-muted/40 px-3 py-2 text-[12.5px]">
-                  <span className="min-w-0 truncate" title={draft.data.videoFile}>{fileName(draft.data.videoFile)}</span>
+                <div className="cp-row">
+                  <span className="min-w-0 flex-1 truncate text-[13px]" title={draft.data.videoFile}>{fileName(draft.data.videoFile)}</span>
                   <Button variant="outline" size="sm" onClick={() => void pickVideoFile()}>更换视频</Button>
                 </div>
               ) : (
-                <button type="button" className="ad-music-upload" onClick={() => void pickVideoFile()}>
-                  <FolderOpen />
-                  <span>选择或拖入视频文件</span>
-                  <small>ControlFoley 可按视频动作自动对齐音效时间点</small>
-                </button>
+                <button type="button" className="cp-drop" onClick={() => void pickVideoFile()}><FolderOpen /><span>选择或拖入视频</span><small>MP4、MOV、MKV</small></button>
               )}
-              <div className="ad-music-switch-row">
-                <div><strong>忽略 CLIP 画面语义</strong><span>仅保留视觉时间同步，完全按文本决定声音类型</span></div>
-                <Switch
-                  checked={draft.data.maskAwayClip}
-                  onCheckedChange={(maskAwayClip) => draft.patch({ maskAwayClip })}
-                  aria-label="忽略 CLIP 画面语义"
-                />
-              </div>
-            </section>
+              <label className="cp-switch">
+                <span>只参考画面的时间点<em>声音类型完全由文字描述决定</em></span>
+                <Switch checked={draft.data.maskAwayClip} onCheckedChange={(maskAwayClip) => draft.patch({ maskAwayClip })} aria-label="只参考画面的时间点" />
+              </label>
+            </ComposeBlock>
           )}
 
           {supportsRefAudio && (
-            <section
+            <ComposeBlock
               ref={dropZoneRef}
-              className={`ad-music-section ad-cover-source${draggingMedia ? " is-dragging" : ""}`}
+              className={draggingMedia ? "ad-cover-source is-dragging" : "ad-cover-source"}
+              title="参考音频"
+              note="可选，用来做变体或局部重绘"
+              tools={draft.data.sourceAudio && <button type="button" className="sd-tool" onClick={() => draft.patch({ sourceAudio: "" })}>移除</button>}
               onDragEnter={(event) => { event.preventDefault(); setDraggingMedia(true); }}
               onDragOver={(event) => { event.preventDefault(); setDraggingMedia(true); }}
               onDragLeave={(event) => {
@@ -425,16 +392,10 @@ export function SfxPage(props: {
                 else props.onNotice("请拖入 WAV、MP3、FLAC 等音频文件。");
               }}
             >
-              <div className="ad-music-section-head">
-                <div><FileAudio /><span>参考音频（可选 · 变体或局部重绘）</span></div>
-                {draft.data.sourceAudio && (
-                  <Button variant="ghost" size="sm" onClick={() => draft.patch({ sourceAudio: "" })}>移除</Button>
-                )}
-              </div>
               {draft.data.sourceAudio ? (
-                <div className="grid gap-2.5">
-                  <WaveformPlayer src={convertFileSrc(draft.data.sourceAudio)} title={fileName(draft.data.sourceAudio)} />
-                  <div className="grid grid-cols-2 gap-3">
+                <>
+                  <WaveformPlayer src={convertFileSrc(draft.data.sourceAudio)} title={fileName(draft.data.sourceAudio)} path={draft.data.sourceAudio} tone="sfx" />
+                  <div className="cp-params">
                     <label className="ad-field">
                       <span>输入音频模式</span>
                       <AppSelect
@@ -459,241 +420,109 @@ export function SfxPage(props: {
                       />
                     </label>
                   </div>
-                </div>
+                </>
               ) : (
-                <button type="button" className="ad-music-upload" onClick={() => void pickSourceAudio()}>
-                  <FolderOpen />
-                  <span>选择或拖入参考音效（可留空直接文生音效）</span>
-                  <small>可用于生成同类音效变体或对某一段进行重绘</small>
-                </button>
+                <button type="button" className="cp-drop" onClick={() => void pickSourceAudio()}><FolderOpen /><span>选择或拖入参考音效</span></button>
               )}
-            </section>
+            </ComposeBlock>
           )}
 
-          <section className="ad-music-section ad-music-essentials">
-            <div className="ad-music-section-head">
-              <div><ListMusic /><span>生成设置</span></div>
-              <span>Ctrl + Enter 快速生成</span>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
+          <ComposeBlock title="参数" note="留空时用模型默认值">
+            <div className="cp-params">
               {has("duration_sec") && (
                 <label className="ad-field">
                   <span>时长（秒）</span>
-                  <Input
-                    type="number"
-                    min="0.5"
-                    step="0.5"
-                    value={draft.data.duration}
-                    onChange={(event) => draft.patch({ duration: event.target.value })}
-                    placeholder="5"
-                  />
+                  <Input type="number" min="0.5" step="0.5" value={draft.data.duration} onChange={(event) => draft.patch({ duration: event.target.value })} placeholder="5" />
                 </label>
               )}
               {has("seed") && (
                 <label className="ad-field">
                   <span>随机种子</span>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={draft.data.seed}
-                    onChange={(event) => draft.patch({ seed: event.target.value })}
-                    placeholder="随机"
-                  />
+                  <Input type="number" min="0" value={draft.data.seed} onChange={(event) => draft.patch({ seed: event.target.value })} placeholder="随机" />
                 </label>
               )}
             </div>
             {has("duration_sec") && (
-              <div className="ad-music-chips" aria-label="常用音效时长">
-                {DURATION_PRESETS.map((sec) => (
-                  <button
-                    type="button"
-                    key={sec}
-                    onClick={() => draft.patch({ duration: sec })}
-                  >
-                    {sec} 秒
-                  </button>
-                ))}
+              <div className="cp-words" role="group" aria-label="常用时长">
+                {DURATION_PRESETS.map((sec) => <button type="button" key={sec} aria-pressed={draft.data.duration === sec} onClick={() => draft.patch({ duration: sec })}>{sec} 秒</button>)}
               </div>
             )}
             {extra.length > 0 && (
-              <details>
-                <summary className="cursor-pointer">高级参数</summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  {extra.map((param) => {
-                    const aliases: Record<string, keyof typeof draft.data> = {
-                      negative_prompt: "negativePrompt",
-                      num_inference_steps: "steps",
-                      guidance_scale: "guidance",
-                      sampler_mode: "sampler",
-                    };
-                    const alias = aliases[param.name];
-                    const value = alias ? String(draft.data[alias] ?? "") : String(draft.data.options[param.name] ?? "");
-                    const change = (next: string) =>
-                      alias ? draft.patch({ [alias]: next }) : draft.patch({ options: { ...draft.data.options, [param.name]: next } });
-                    return (
-                      <label className="ad-field" key={param.name}>
-                        <span>{PARAM_LABELS[param.name] || param.name}</span>
-                        {param.values?.length || param.type === "bool" ? (
-                          <AppSelect
-                            value={value}
-                            onValueChange={change}
-                            allowEmpty
-                            emptyLabel="模型默认"
-                            items={
-                              param.type === "bool"
-                                ? [{ value: "true", label: "开启" }, { value: "false", label: "关闭" }]
-                                : param.values!.map((item) => ({ value: item, label: item }))
-                            }
-                          />
-                        ) : (
-                          <Input
-                            type={param.type === "int" || param.type === "float" ? "number" : "text"}
-                            min={param.min}
-                            max={param.max}
-                            step={param.type === "int" ? 1 : "any"}
-                            value={value}
-                            onChange={(event) => change(event.target.value)}
-                            placeholder={param.default == null ? "模型默认" : String(param.default)}
-                          />
-                        )}
-                      </label>
-                    );
-                  })}
-                </div>
-              </details>
+              <MoreParams>
+                {extra.map((param) => {
+                  const aliases: Record<string, keyof typeof draft.data> = { negative_prompt: "negativePrompt", num_inference_steps: "steps", guidance_scale: "guidance", sampler_mode: "sampler" };
+                  const alias = aliases[param.name];
+                  return (
+                    <ParamField
+                      key={param.name}
+                      spec={param}
+                      label={PARAM_LABELS[param.name] || param.name}
+                      value={alias ? String(draft.data[alias] ?? "") : String(draft.data.options[param.name] ?? "")}
+                      onChange={(next) => alias ? draft.patch({ [alias]: next }) : draft.patch({ options: { ...draft.data.options, [param.name]: next } })}
+                    />
+                  );
+                })}
+              </MoreParams>
             )}
-          </section>
+          </ComposeBlock>
         </div>
 
-        <div className="ad-action-bar ad-music-actionbar">
-          <span className="text-[12px] text-muted-foreground">后台生成 · 自动保存到结果目录</span>
+        <footer className="cp-foot">
+          <div>Ctrl + Enter 生成 · 自动保存到结果目录</div>
           <Button onClick={run}><Sparkles />生成音效</Button>
-        </div>
+        </footer>
       </section>
 
       <TaskResultsPanel
         scope="sfx"
         presentation="music"
         title="音效结果"
-        footer="完成后自动保存到结果目录（右键可复制或定位文件）"
+        footer="右键作品可复制、另存或继续处理"
         emptyText="生成的音效会出现在这里"
         emptyHint="可直接试听或复制音效文件"
         onRetry={props.onRetry}
         onReuse={props.onReuse}
         onNotice={props.onNotice}
       >
-        {(task) => <SfxResult task={task} onReuse={props.onReuse} onNotice={props.onNotice} />}
+        {(task) => <SfxResult task={task} onNotice={props.onNotice} />}
       </TaskResultsPanel>
     </div>
   );
 }
 
-function SfxResult({ task, onReuse, onNotice }: { task: AppTask; onReuse?: (task: AppTask) => void; onNotice: (message: string) => void }) {
+function SfxResult({ task, onNotice }: { task: AppTask; onNotice: (message: string) => void }) {
   const tracks = (task.tracks?.length ? task.tracks : task.resultPath ? [{ name: "sfx.wav", path: task.resultPath, url: task.audioUrl || "" }] : []).slice(0, 1);
   const title = sfxTaskTitle(task);
   const resultPath = tracks[0]?.path || "";
-  const contextMenuRef = useRef<HTMLDivElement>(null);
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
-
-  useEffect(() => {
-    if (!contextMenu) return;
-    const close = () => setContextMenu(null);
-    const onPointerDown = (event: PointerEvent) => {
-      if (!contextMenuRef.current?.contains(event.target as Node)) close();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("blur", close);
-    window.addEventListener("resize", close);
-    window.addEventListener("scroll", close, true);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("blur", close);
-      window.removeEventListener("resize", close);
-      window.removeEventListener("scroll", close, true);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [contextMenu]);
-
-  function openContextMenu(event: React.MouseEvent) {
-    if (!resultPath) return;
-    event.preventDefault();
-    const margin = 8;
-    const width = 184;
-    const height = onReuse ? 118 : 84;
-    setContextMenu({
-      x: Math.max(margin, Math.min(event.clientX, window.innerWidth - width - margin)),
-      y: Math.max(margin, Math.min(event.clientY, window.innerHeight - height - margin)),
-    });
-  }
-
-  async function runResultAction(action: "copy" | "reveal") {
-    setContextMenu(null);
-    try {
-      if (action === "copy") {
-        await native.copyFileToClipboard(resultPath);
-        onNotice("已复制音效文件，可在目标位置粘贴。");
-      } else {
-        await native.revealPath(resultPath);
-      }
-    } catch (error) {
-      resultActionError(error, onNotice);
-    }
-  }
+  const openMenu = useWorkMenu();
 
   return (
-    <div className="ad-music-result" onContextMenu={openContextMenu}>
+    <div className="ad-music-result">
       <div className="ad-music-result-tracks">
         {tracks.map((track, index) => (
           <WaveformPlayer
             key={track.path}
             src={track.url || convertFileSrc(track.path)}
             title={index === 0 ? title : `${title} · ${track.name}`}
+            trackTitle={title}
+            kind="sfx"
+            path={track.path}
+            tone="sfx"
             compact={tracks.length > 1}
           />
         ))}
       </div>
-      <Button
-        variant="ghost"
-        size="icon"
-        className="ad-music-result-delete"
-        title="删除结果记录"
-        aria-label="删除结果记录"
-        onClick={() => {
+      <div className="ad-music-result-tools">
+        {resultPath && <SendToMenu payload={{ path: resultPath, title }} />}
+        {resultPath && (
+          <button type="button" className="ad-tone-btn" aria-label="更多操作" aria-haspopup="menu" title="更多操作" onClick={(event) => openMenu(event, task)}>
+            <Ellipsis className="size-3.5" />
+          </button>
+        )}
+        <button type="button" className="ad-tone-btn is-danger" title="删除结果记录" aria-label="删除结果记录" onClick={() => {
           void queue.remove(task.id).catch((error) => resultActionError(error, onNotice));
-        }}
-      >
-        <X />
-      </Button>
-      {contextMenu && createPortal(
-        <div
-          ref={contextMenuRef}
-          className="ad-result-context-menu"
-          role="menu"
-          aria-label="音效结果操作"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
-          onContextMenu={(event) => event.preventDefault()}
-        >
-          {onReuse && (
-            <button type="button" role="menuitem" onClick={() => { setContextMenu(null); onReuse(task); }}>
-              <CornerUpLeft />
-              <span>复用参数</span>
-            </button>
-          )}
-          <button type="button" role="menuitem" autoFocus onClick={() => void runResultAction("copy")}>
-            <Copy />
-            <span>复制音效</span>
-          </button>
-          <button type="button" role="menuitem" onClick={() => void runResultAction("reveal")}>
-            <FolderOpen />
-            <span>打开文件所在位置</span>
-          </button>
-        </div>,
-        document.body,
-      )}
+        }}><X className="size-3.5" /></button>
+      </div>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { AppError, isCancelled, native } from "./native";
 import { acceptsSpeechReference, audioTask, requestOptions } from "./modelOptions";
 import { createPending, persistOutputs, taskFromSave, type OutputFile } from "./results";
 import { buildGenericRunBody, parseGenericRun } from "./runProtocol";
-import { extractAbcScore, SHEETSAGE2_PACKAGE_ID, yue2StylePrompt, YUE2_VAE_PACKAGE_ID } from "./musicCover";
+import { extractAbcScore, SHEETSAGE2_PACKAGE_ID, yue2StylePrompt, YUE2_DEFAULT_GGUF, YUE2_VAE_PACKAGE_ID } from "./musicCover";
 import {
   estimateLyricsTimeline,
   formatLyricsToLrc,
@@ -200,6 +200,9 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
   // 组装 LoRA 等模型级 session_options（audio.cpp 在 /v1/models/load 加载会话时应用）
   const sessionOptions: Record<string, string> = {};
   if (isYue2) {
+    // 引擎按目录加载 YuE2，不指明文件时总是取 Q8；选了 BF16 / Q4 必须把主权重文件名传过去
+    const mainGguf = pkg.files.find((file) => /\.gguf$/i.test(file) && !/vae/i.test(file));
+    if (mainGguf && mainGguf !== YUE2_DEFAULT_GGUF) sessionOptions["yue2.model_gguf"] = mainGguf;
     const arLora = String(task.snapshot.arLora || "").trim();
     const narLora = String(task.snapshot.narLora || "").trim();
     const arScale = task.snapshot.arLoraScale != null && String(task.snapshot.arLoraScale).trim() !== ""

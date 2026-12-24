@@ -12,6 +12,40 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
 
 点击开始生成或处理后，右侧结果区立即出现任务卡片，显示排队、处理、完成、失败或取消状态；完成后在同一张卡片中试听音频或校对转录文本。可直接取消任务、重试失败任务、恢复保存失败的结果。新任务在顶部，旧结果继续保留，历史记录可分批展开查看。
 
+## 界面与快捷键
+
+打开后进入**工作台**：直接写台词、歌曲描述或音效描述，再到对应页面选模型；首次使用会依次提示安装引擎、下载模型、开始创作。**作品与任务**汇总全部结果，可按类型、状态、文字搜索，支持收藏、批量清理（跳过收藏和进行中的任务，不删除磁盘文件）和重新保存。底部播放条跨页面保持播放，任务托盘显示进度。
+
+作品、任务、音色、模型和 LoRA 都可以右键操作：播放、复用参数、复制或另存文件、打开所在位置等。
+
+结果卡片上的“继续处理”可把一段音频直接送去转录、分离、增强、声音转换、翻唱或制作音色卡。语音创作支持导入 TXT、Markdown、SRT 台词，并可按行批量生成；带时间戳的转录结果可导出 SRT、VTT、LRC、CSV。
+
+外观在 设置 → 外观 中调整：跟随系统、浅色、深色，五种强调色，以及侧栏宽窄。
+
+| 快捷键 | 作用 |
+| --- | --- |
+| `Ctrl+K` | 搜索页面、操作和作品 |
+| `Ctrl+1` … `Ctrl+9` | 按侧栏顺序切换页面 |
+| `Ctrl+,` | 设置 |
+| `Ctrl+B` | 收起或展开侧栏 |
+| `Ctrl+J` | AI 助手 |
+| `Ctrl+Enter` | 在创作页提交任务 |
+| `空格` | 播放或暂停（未在输入时） |
+| `Ctrl+/` | 查看全部快捷键 |
+
+## LoRA 训练
+
+在「LoRA 训练」页按 ① 打标 → ② 训练 → ③ 入库 的顺序操作，训练 YuE2 的 AR + NAR 双轨 LoRA。
+
+- 需要 NVIDIA 显卡和训练套件（约 7.3 GB）。训练器还依赖 CUDA 13 运行库 `cublas64_13.dll`：会自动借用已装引擎或 NVIDIA 工具包里的，都没有时在训练页点「安装显卡运行库」（约 430 MB）。
+- 歌词识别前建议保留「先人声分离」，带伴奏直接转录错字很多；训练前请人工核对歌词。
+- 入库时会把训练器权重转换成 audio.cpp 能加载的格式（张量名与缩放倍率）；请用「收入 LoRA 库 / 挂载试听」，不要直接挂载训练目录里的原始文件。
+- 每个检查点约 1 GB（含续训数据），预设会保存 10 个。停止后可从最近的检查点续训。
+
+## 模型署名
+
+音乐创作支持 ACE Music v1 Flash，模型由 [ACE Music](https://acemusic.ai) 提供，使用 [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE)，对商用和对外提供音乐生成服务另有条件，使用前请阅读。
+
 ## Agent 快速使用（直接复制给 Agent 一条龙部署）
 
 将下方代码块内容**完整复制并发送给任意 Agent**（Claude Code、Codex、Antigravity、Cursor 等），即可让它自动完成「GitHub 下载安装包 → 静默安装与启动 → 接入 MCP → 部署 `audio.cpp` 引擎 → 按需下载模型 → 开始音频创作」全流程：
@@ -75,6 +109,8 @@ python scripts/gen-icons.py
 npm run tauri dev
 ```
 
+只看界面可运行 `npm run dev`，在浏览器打开 `http://localhost:1420`，此时使用示例数据，不会调用真实引擎；地址后加 `?empty` 可查看全新安装的状态。项目放在网络共享盘时改用 `npm run dev:share`。
+
 发布构建：
 
 ```
@@ -85,12 +121,12 @@ npm run tauri build
 
 可执行文件：`src-tauri/target/release/audiodesk.exe`
 
-安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.1.0_x64-setup.exe`
+安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.0_x64-setup.exe`
 
 默认数据目录：`%LOCALAPPDATA%\AudioDesk`  
 结果目录：`%USERPROFILE%\Music\AudioDesk`
 
-生成结果先写入应用数据目录中的 `cache\.pending`。最终结果目录不可写时，任务抽屉可选择新目录重新保存；语音分段失败可从历史重试并复用成功片段。暂存目录目前保留供恢复使用。
+生成结果先写入应用数据目录中的 `cache\.pending`。最终结果目录不可写时，“作品与任务”可选择新目录重新保存；语音分段失败可从历史重试并复用成功片段。暂存目录目前保留供恢复使用。
 
 验证命令：`npm test`、`npm run build`、在 `src-tauri` 执行 `cargo test --lib`。实际测试范围和待验证事项见 [本轮验收记录](docs/acceptance-20261018.md)。内置峰值归一化用于调整音量，模型降噪需要另外安装支持增强的模型。
 

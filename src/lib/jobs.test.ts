@@ -326,6 +326,18 @@ describe("job recovery and protocol contracts", () => {
     expect(String(yueReq.abc)).toContain("E8G8A8G8|");
   });
 
+  it("tells the engine which YuE2 weights were chosen, since it loads Q8 by default", async () => {
+    const run = async (id: string) => {
+      vi.mocked(ensureLoaded).mockClear();
+      const pkg = families.find(f => f.family === "yue2")!.packages.find(p => p.id === id)!;
+      await executeMusic(task(`yue-${id}`, { packageId: id, mode: "simple", prompt: "folk", lyrics: "[Verse]\nla", options: {} }), signal, settings);
+      return vi.mocked(ensureLoaded).mock.calls.find(call => call[1] === pkg)?.[4];
+    };
+    expect(await run("yue2_main_bf16")).toEqual({ "yue2.model_gguf": "yue2-3b-bf16.gguf" });
+    expect(await run("yue2_main_q4_0")).toEqual({ "yue2.model_gguf": "yue2-3b-q4_0.gguf" });
+    expect(await run("yue2_main_q8_0")).toBeUndefined();
+  });
+
   it("passes YuE2 AR/NAR LoRA session_options to ensureLoaded", async () => {
     const pkg = families.find(f => f.family === "yue2")!.packages.find(p => p.id === "yue2_main_q8_0")!;
     await executeMusic(task("yue-lora", {

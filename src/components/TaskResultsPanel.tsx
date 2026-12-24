@@ -1,3 +1,4 @@
+import { TaskWarnings } from "@/components/TaskWarnings";
 import { AudioLines, CircleCheck, CircleX, Clock3, CornerUpLeft, LoaderCircle, RotateCcw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { queue } from "@/lib/queue";
 import { retryCommit } from "@/lib/results";
 import { hasTaskResult, isTaskActive, resultActionError, resultTasks, taskResultSummary, taskStatusLabel, type ResultScope } from "@/lib/taskResults";
 import type { AppTask } from "@/lib/types";
+import { useWorkMenu } from "@/lib/workMenu";
 import { cn, formatDuration } from "@/lib/utils";
 
 export interface TaskResultActions {
@@ -44,13 +46,13 @@ export function TaskResultsPanel(props: TaskResultActions & {
     if (scroll.current) scroll.current.scrollTop = 0;
   }, [latestId, props.scope]);
   const activeCount = results.filter(isTaskActive).length;
-  const finished = results.filter((task) => !isTaskActive(task));
+  const finished = results.filter((task) => !isTaskActive(task) && !task.favorite);
 
   async function clearFinished() {
     if (!finished.length) return;
     try {
       await Promise.all(finished.map((task) => queue.remove(task.id)));
-      props.onNotice("已清空本功能区历史记录");
+      props.onNotice(results.some((task) => task.favorite) ? "已清空，收藏的记录仍保留" : "已清空本功能区历史记录");
     } catch (error) {
       resultActionError(error, props.onNotice);
     }
@@ -67,8 +69,8 @@ export function TaskResultsPanel(props: TaskResultActions & {
           {finished.length > 0 && (
             <button
               type="button"
-              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              title="清空本功能区已结束的历史记录（保留磁盘文件）"
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              title="清空本功能区已结束的记录（收藏的记录和磁盘文件都会保留）"
               onClick={() => void clearFinished()}
             >
               <Trash2 className="size-3" aria-hidden="true" />
@@ -98,6 +100,7 @@ export function TaskResultsPanel(props: TaskResultActions & {
 
 function TaskResultCard({ task, onRetry, onReuse, onNotice, children, presentation }: TaskResultActions & { task: AppTask; children: ReactNode; presentation?: "default" | "music" | "speech" }) {
   const [resaving, setResaving] = useState(false);
+  const openMenu = useWorkMenu();
   const active = isTaskActive(task);
   const spinning = active && task.status !== "queued";
   const Icon = spinning ? LoaderCircle : task.status === "queued" ? Clock3 : task.status === "completed" ? CircleCheck : CircleX;
@@ -121,9 +124,9 @@ function TaskResultCard({ task, onRetry, onReuse, onNotice, children, presentati
   if (presentation === "music" || presentation === "speech") {
     const shellClass = presentation === "speech" ? "ad-speech-task-shell" : "ad-music-task-shell";
     if (task.status === "completed" && hasTaskResult(task)) {
-      return <article data-task-id={task.id} data-task-status={task.status} className={shellClass}>{children}</article>;
+      return <article data-task-id={task.id} onContextMenu={(event) => openMenu(event, task)} data-task-status={task.status} className={shellClass}>{children}</article>;
     }
-    return <article data-task-id={task.id} data-task-status={task.status} className={shellClass}>
+    return <article data-task-id={task.id} onContextMenu={(event) => openMenu(event, task)} data-task-status={task.status} className={shellClass}>
       <div className="ad-music-state-result">
         <div className={cn("ad-music-state-icon", statusColor)}><Icon className={cn(spinning && "animate-spin")} aria-hidden="true" /></div>
         <div className="ad-music-state-copy">
@@ -146,9 +149,9 @@ function TaskResultCard({ task, onRetry, onReuse, onNotice, children, presentati
 
   return (
     <article
-      data-task-id={task.id}
+      data-task-id={task.id} onContextMenu={(event) => openMenu(event, task)}
       data-task-status={task.status}
-      className="grid min-w-0 gap-1.5 rounded-[10px] border border-border/80 bg-card px-3 py-2.5 shadow-[0_1px_2px_rgba(16,24,40,0.04)] transition-shadow hover:shadow-[0_4px_14px_rgba(16,24,40,0.07)]"
+      className="grid min-w-0 gap-1.5 rounded-[10px] border border-border/80 bg-card px-3 py-2.5 shadow-xs transition-shadow hover:shadow-md"
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
         <h4 className="min-w-0 break-words text-[13px] font-medium leading-snug">{task.title}</h4>
@@ -171,7 +174,7 @@ function TaskResultCard({ task, onRetry, onReuse, onNotice, children, presentati
         </div>
       </div>
       {summary && <p className="line-clamp-2 break-words text-[12px] leading-relaxed text-secondary" title={summary}>{summary}</p>}
-      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] leading-snug text-muted-foreground">
+      <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[12px] leading-snug text-muted-foreground">
         {model && <span className="min-w-0 truncate" title={model}>{model}</span>}
         {model && !Number.isNaN(time.getTime()) && <span aria-hidden="true">·</span>}
         {!Number.isNaN(time.getTime()) && (
@@ -191,7 +194,7 @@ function TaskResultCard({ task, onRetry, onReuse, onNotice, children, presentati
         </Button>
       </div>}
       {(task.error || task.status === "interrupted") && <p className="select-text break-words text-[12px] text-destructive" role="status">{task.error || "上次退出时任务中断，可重新执行"}</p>}
-      {task.warnings?.length ? <p className="select-text break-words text-[12px] text-warning" role="status">{task.warnings.join("；")}</p> : null}
+      <TaskWarnings warnings={task.warnings} />
       {task.historyError && <p className="select-text break-words text-[12px] text-warning" role="status">{task.historyError}</p>}
       {children}
       {!active && (["failed", "cancelled", "interrupted"].includes(task.status) || (onReuse && task.snapshot)) && <div className="flex flex-wrap gap-2">

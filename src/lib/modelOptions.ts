@@ -10,6 +10,11 @@ function installationBadge(installed: boolean | undefined) {
   return installed === undefined ? undefined : { label: installed ? "已安装" : "未安装", tone: installed ? "success" as const : "muted" as const };
 }
 
+/** 配套组件（如 YuE2 的 VAE 解码器）随主模型一起下载，但自己不能当模型用，不该出现在模型选择里。 */
+export function isComponentPackage(pkg: ModelPackage): boolean {
+  return /_vae_[a-z0-9_]+$/.test(pkg.id);
+}
+
 export function modelFamilyItems(available: ModelFamily[], installed?: ReadonlySet<string>) {
   const hasInstalledPackage = (family: ModelFamily) => family.packages.some(pkg => installed?.has(pkg.id));
   return installedFirst(available, hasInstalledPackage).map(family => ({
@@ -23,6 +28,19 @@ export function modelPackageItems(packages: ModelPackage[], installed?: Readonly
     value: pkg.id, label: [pkg.display_name || pkg.id, pkg.precision || pkg.format].filter(Boolean).join(" · "),
     badge: installationBadge(installed ? installed.has(pkg.id) : undefined),
   }));
+}
+
+/** 模型名已经显示在左边时，版本列表里不再重复它；去掉后会重名的保持原样。 */
+export function shortPackageItems<T extends { label: string }>(items: T[], familyName: string | undefined): T[] {
+  const short = items.map((item) => {
+    const [name, precision] = item.label.split(" · ");
+    const rest = familyName && name.toLowerCase().startsWith(familyName.toLowerCase()) ? name.slice(familyName.length).replace(/^[\s·-]+/, "") : name;
+    // 名称里往往已经写了精度，例如「Q8_0 GGUF · q8_0」
+    const repeated = !precision || rest.toLowerCase().replace(/[^a-z0-9]/g, "").includes(precision.toLowerCase().replace(/[^a-z0-9]/g, ""));
+    return (repeated ? rest : `${rest} · ${precision}`.replace(/^ · /, "")) || item.label;
+  });
+  const unique = new Set(short).size === short.length;
+  return items.map((item, index) => ({ ...item, label: unique ? short[index] : item.label }));
 }
 
 export function preferredInstalledPackage(family: ModelFamily, installed: ReadonlySet<string>) {
@@ -53,7 +71,7 @@ export function requestOptions(family: ModelFamily, values: Record<string, unkno
 }
 
 export function speechPackages(family: ModelFamily, mode: SpeechMode): ModelPackage[] {
-  if (family.family !== "qwen3_tts") return family.packages;
+  if (family.family !== "qwen3_tts") return family.packages.filter((pkg) => !isComponentPackage(pkg));
   return family.packages.filter((pkg) => mode === "clone" ? /_base_/.test(pkg.id) : mode === "design" ? /_voicedesign_/.test(pkg.id) : /_customvoice_/.test(pkg.id));
 }
 

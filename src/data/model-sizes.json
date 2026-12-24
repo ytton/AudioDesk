@@ -2933,6 +2933,30 @@
         "zipvoice-distill-q8_0.gguf"
       ],
       "size_bytes": 158356128
+    },
+    "ace_music_v1_flash_q8_0": {
+      "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "ace-music-v1-flash-q8_0.gguf"
+      ],
+      "size_bytes": 6772988896
+    },
+    "ace_music_v1_flash_q4_0": {
+      "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "ace-music-v1-flash-q4_0.gguf"
+      ],
+      "size_bytes": 4889680864
+    },
+    "ace_music_v1_flash_f16": {
+      "repo": "audio-cpp/ACE-Music-V1-Flash-GGUF",
+      "revision": "main",
+      "files": [
+        "ace-music-v1-flash-f16.gguf"
+      ],
+      "size_bytes": 10301631456
     }
   }
 }

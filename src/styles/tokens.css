@@ -1,0 +1,192 @@
+/*
+ * 设计令牌。界面上所有颜色都从这里取，组件样式里不再写死色值。
+ *
+ * 底色是中性石墨灰；每个创作领域有一条自己的「音轨色」（--speech / --music / …），
+ * 沿用 DAW 给轨道上色的习惯：同一种颜色在导航、任务、播放条里始终指同一类声音。
+ */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --canvas: #e9ebee;
+  --surface: #f5f6f8;
+  --card: #ffffff;
+  --raised: #ffffff;
+  --soft: #f6f7f9;
+  --muted: #eceef2;
+  --hover: #dfe2e7;
+
+  --ink: #14181f;
+  --ink-2: #414a58;
+  --ink-3: #5f6978;
+
+  --line: #dfe2e8;
+  --line-strong: #bfc6d1;
+  --input-line: #ccd2db;
+  /* 输入控件的浅底：半透明，叠在纸面或底板上都成立 */
+  --field: rgb(20 24 31 / 0.05);
+  --field-hover: rgb(20 24 31 / 0.085);
+
+  --primary: #2456e6;
+  --primary-hover: #1b46c4;
+  --on-primary: #ffffff;
+  --primary-ink: #1d49c8;
+
+  --success: #11773f;
+  --warning: #8f4a06;
+  --warning-solid: #d88a14;
+  --danger: #b3261e;
+  --danger-hover: #8f1d17;
+
+  --speech: #2456e6;
+  --voice: #6d43cf;
+  --music: #c0296a;
+  --music-hover: #ab235e;
+  --sfx: #a35200;
+  --audio: #09736a;
+  --lora: #5c7015;
+  --davinci: #b5432b;
+  --model: #51607a;
+
+  --wave-idle: #c6ccd6;
+  --track: var(--muted);
+  --track-on: var(--card);
+  --console: #161a21;
+  --console-ink: #cfd6e1;
+  --overlay: rgb(20 24 31 / 0.34);
+  --tint: 9%;
+  --tint-soft: 4.5%;
+  --tint-line: 34%;
+
+  --shadow-1: 0 1px 2px rgb(20 24 31 / 0.05);
+  --shadow-2: 0 1px 2px rgb(20 24 31 / 0.04), 0 6px 16px -6px rgb(20 24 31 / 0.12);
+  --shadow-3: 0 2px 6px rgb(20 24 31 / 0.06), 0 18px 44px -12px rgb(20 24 31 / 0.26);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --canvas: #0c0e11;
+  --surface: #13161a;
+  --card: #1a1e24;
+  --raised: #21262e;
+  --soft: #1f242b;
+  --muted: #272d36;
+  --hover: #1d2127;
+
+  --ink: #e9ecf1;
+  --ink-2: #bcc4d0;
+  --ink-3: #8f99a8;
+
+  --line: #2a3039;
+  --line-strong: #46505e;
+  --input-line: #38414d;
+  --field: rgb(233 236 241 / 0.07);
+  --field-hover: rgb(233 236 241 / 0.115);
+
+  --primary: #4169ee;
+  --primary-hover: #5479f5;
+  --on-primary: #ffffff;
+  --primary-ink: #9bb2ff;
+
+  --success: #5fcf8f;
+  --warning: #f0b562;
+  --warning-solid: #e39a2d;
+  --danger: #ff8d82;
+  --danger-hover: #ffa79e;
+
+  --speech: #87a3ff;
+  --voice: #b89dff;
+  --music: #ff85b4;
+  --music-hover: #ffa1c6;
+  --sfx: #f3ae55;
+  --audio: #55cdbd;
+  --lora: #b9cf6a;
+  --davinci: #ff9a80;
+  --model: #a5b4cc;
+
+  --wave-idle: #434c59;
+  /* 分段控件：深色里轨道要比选中块更暗，选中项才像浮起来 */
+  --track: #0f1216;
+  --track-on: #2a313b;
+  --console: #0a0c0f;
+  --console-ink: #c3ccd9;
+  --overlay: rgb(4 5 7 / 0.62);
+  --tint: 17%;
+  --tint-soft: 8%;
+  --tint-line: 42%;
+
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.35);
+  --shadow-2: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -6px rgb(0 0 0 / 0.5);
+  --shadow-3: 0 2px 8px rgb(0 0 0 / 0.4), 0 22px 52px -12px rgb(0 0 0 / 0.75);
+}
+
+/* 强调色：默认钴蓝，可在「设置 · 外观」里换。只改主操作色，音轨色不变。 */
+:root[data-accent="teal"] { --primary: #0a7468; --primary-hover: #085d54; --primary-ink: #08695f; }
+:root[data-accent="rose"] { --primary: #c22b68; --primary-hover: #a12155; --primary-ink: #ad235b; }
+:root[data-accent="amber"] { --primary: #a35200; --primary-hover: #834200; --primary-ink: #934a00; }
+:root[data-accent="graphite"] { --primary: #2b323d; --primary-hover: #14181f; --primary-ink: #2b323d; }
+:root[data-theme="dark"][data-accent="teal"] { --primary: #0f7d71; --primary-hover: #139083; --primary-ink: #55cdbd; }
+:root[data-theme="dark"][data-accent="rose"] { --primary: #c93a75; --primary-hover: #da4c87; --primary-ink: #ff9cc3; }
+:root[data-theme="dark"][data-accent="amber"] { --primary: #ad5c0b; --primary-hover: #c06b17; --primary-ink: #f3b566; }
+:root[data-theme="dark"][data-accent="graphite"] { --primary: #56616f; --primary-hover: #667281; --primary-ink: #d3dae4; }
+
+@theme inline {
+  --color-background: var(--canvas);
+  --color-chrome: var(--canvas);
+  --color-hover: var(--hover);
+  --color-soft: var(--soft);
+  --color-surface: var(--surface);
+  --color-foreground: var(--ink);
+  --color-card: var(--card);
+  --color-raised: var(--raised);
+  --color-card-foreground: var(--ink);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--ink-3);
+  --color-secondary: var(--ink-2);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--on-primary);
+  --color-border: var(--line);
+  --color-border-strong: var(--line-strong);
+  --color-input: var(--input-line);
+  --color-ring: var(--primary);
+  --color-accent: color-mix(in srgb, var(--primary) var(--tint), var(--card));
+  --color-accent-soft: color-mix(in srgb, var(--primary) var(--tint-soft), var(--card));
+  --color-accent-strong: color-mix(in srgb, var(--primary) calc(var(--tint) * 1.8), var(--card));
+  --color-accent-line: color-mix(in srgb, var(--primary) var(--tint-line), var(--card));
+  --color-accent-foreground: var(--primary-ink);
+  --color-destructive: var(--danger);
+  --color-destructive-hover: var(--danger-hover);
+  --color-danger-soft: color-mix(in srgb, var(--danger) var(--tint), var(--card));
+  --color-danger-line: color-mix(in srgb, var(--danger) var(--tint-line), var(--card));
+  --color-success: var(--success);
+  --color-success-soft: color-mix(in srgb, var(--success) var(--tint), var(--card));
+  --color-success-line: color-mix(in srgb, var(--success) var(--tint-line), var(--card));
+  --color-warning: var(--warning);
+  --color-warning-solid: var(--warning-solid);
+  --color-warning-soft: color-mix(in srgb, var(--warning-solid) calc(var(--tint) * 1.2), var(--card));
+  --color-warning-line: color-mix(in srgb, var(--warning-solid) var(--tint-line), var(--card));
+  --color-voice: var(--voice);
+  --color-voice-soft: color-mix(in srgb, var(--voice) var(--tint), var(--card));
+  --color-music: var(--music);
+  --color-music-hover: var(--music-hover);
+  --color-music-soft: color-mix(in srgb, var(--music) var(--tint), var(--card));
+  --color-sfx: var(--sfx);
+  --color-audio: var(--audio);
+  --color-console: var(--console);
+  --color-console-foreground: var(--console-ink);
+  --color-result: var(--card);
+  --color-drop: var(--soft);
+  --color-drawer: var(--raised);
+  --color-chip: var(--muted);
+  --shadow-xs: var(--shadow-1);
+  --shadow-sm: var(--shadow-1);
+  --shadow-md: var(--shadow-2);
+  --shadow-lg: var(--shadow-3);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", ui-monospace, Consolas, "Microsoft YaHei UI", monospace;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+}

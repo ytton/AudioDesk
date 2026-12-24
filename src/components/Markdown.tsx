@@ -2,6 +2,7 @@ import { Check, Copy } from "lucide-react";
 import { memo, useState, type ReactNode } from "react";
 import remarkGfm from "remark-gfm";
 import ReactMarkdown from "react-markdown";
+import { openExternal } from "@/lib/externalLink";
 
 async function copyText(text: string) {
   try {
@@ -15,17 +16,6 @@ async function copyText(text: string) {
     el.select();
     document.execCommand("copy");
     el.remove();
-  }
-}
-
-async function openExternal(url: string) {
-  if (!/^https?:\/\//i.test(url)) return;
-  try {
-    // Tauri 环境用系统浏览器打开，避免 webview 内导航离开应用
-    const { openUrl } = await import("@tauri-apps/plugin-opener");
-    await openUrl(url);
-  } catch {
-    window.open(url, "_blank", "noopener,noreferrer");
   }
 }
 
@@ -43,12 +33,12 @@ function childOf(children: ReactNode): { className?: string; text: string } {
 function CodeBlock(props: { lang?: string; text: string; children: ReactNode }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="my-2 overflow-hidden rounded-[8px] border border-[#2c3543] bg-[#1f2733]">
-      <div className="flex items-center justify-between border-b border-[#2c3543] px-2.5 py-1">
-        <span className="font-mono text-[11px] text-[#8b98ab]">{props.lang || "代码"}</span>
+    <div className="my-2 overflow-hidden rounded-[8px] border border-white/10 bg-console">
+      <div className="flex items-center justify-between border-b border-white/10 px-2.5 py-1">
+        <span className="font-mono text-[12px] text-console-foreground/70">{props.lang || "代码"}</span>
         <button
           type="button"
-          className="flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[11px] text-[#8b98ab] transition-colors hover:bg-[#2c3543] hover:text-white"
+          className="flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[12px] text-console-foreground/70 transition-colors hover:bg-white/10 hover:text-white"
           onClick={() => {
             void copyText(props.text).then(() => {
               setCopied(true);
@@ -60,7 +50,7 @@ function CodeBlock(props: { lang?: string; text: string; children: ReactNode }) 
           {copied ? "已复制" : "复制"}
         </button>
       </div>
-      <pre className="tool-scroll overflow-x-auto px-2.5 py-2 font-mono text-[12px] leading-relaxed text-[#e6edf3] select-text">
+      <pre className="tool-scroll overflow-x-auto px-2.5 py-2 font-mono text-[12px] leading-relaxed text-console-foreground select-text">
         {props.children}
       </pre>
     </div>

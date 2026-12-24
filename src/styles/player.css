@@ -1,0 +1,98 @@
+/* 独立播放器窗口。外壳、按钮、滑条沿用 studio.css，这里只写播放器自己的布局。前缀 pl-。 */
+.pl-body { display: grid; min-height: 0; flex: 1; grid-template-columns: 256px minmax(0, 1fr); }
+
+/* 左栏：曲目信息 + 播放列表 */
+.pl-side { display: flex; min-width: 0; min-height: 0; flex-direction: column; }
+.pl-song { flex: none; padding: 8px 20px 14px; }
+.pl-song h1 { display: -webkit-box; margin: 0; overflow: hidden; font-size: 20px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.pl-facts { margin: 4px 0 0; color: var(--ink-2); font-size: 12px; }
+.pl-prompt { display: -webkit-box; margin: 8px 0 0; overflow: hidden; color: var(--ink-3); font-size: 12px; line-height: 1.6; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.pl-versions { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 12px; padding: 2px; border-radius: 8px; background: var(--hover); }
+.pl-versions button { height: 26px; min-width: 0; flex: 1; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+.pl-versions button:hover:not([aria-selected="true"]) { color: var(--ink); }
+.pl-versions button[aria-selected="true"] { background: var(--card); color: var(--ink); font-weight: 500; box-shadow: var(--shadow-1); }
+.pl-file { display: flex; gap: 2px; margin: 10px 0 0 -7px; }
+.pl-window .sd-tool { gap: 6px; }
+.pl-window .sd-tool:has(> span) { padding: 0 7px; }
+.pl-window .sd-tool:disabled { opacity: 0.4; pointer-events: none; }
+
+.pl-queue { display: flex; min-height: 0; flex: 1; flex-direction: column; padding: 0 10px; }
+.pl-queue h2 { display: flex; flex: none; align-items: baseline; justify-content: space-between; margin: 0; padding: 2px 10px 6px; color: var(--ink-3); font-size: 12px; font-weight: 400; }
+.pl-queue ul { min-height: 0; flex: 1; margin: 0; overflow-y: auto; padding: 1px 1px 8px; list-style: none; }
+.pl-row { display: flex; width: 100%; min-height: 46px; align-items: center; gap: 10px; padding: 5px 9px; border: 0; border-radius: 8px; background: none; text-align: left; transition: background 0.12s; }
+.pl-row:hover:not([aria-current]) { background: var(--hover); }
+.pl-row[aria-current] { background: var(--card); box-shadow: var(--shadow-1); }
+.pl-row-copy { display: grid; min-width: 0; flex: 1; }
+.pl-row-copy > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-row-copy strong { color: var(--ink-2); font-size: 13px; font-weight: 500; line-height: 1.45; }
+.pl-row-copy em { color: var(--ink-3); font-size: 11px; font-style: normal; line-height: 1.4; }
+.pl-row[aria-current] strong { color: var(--ink); font-weight: 600; }
+.pl-meter { display: flex; height: 12px; flex: none; align-items: flex-end; gap: 2px; }
+.pl-meter i { width: 2px; height: 100%; border-radius: 1px; background: var(--music); transform: scaleY(0.25); transform-origin: bottom; }
+.pl-meter.is-playing i { animation: sd-meter 0.7s ease-in-out infinite alternate; }
+.pl-meter.is-playing i:nth-child(2) { animation-delay: -0.45s; }
+.pl-meter.is-playing i:nth-child(3) { animation-delay: -0.2s; }
+
+/* 右侧内容纸：歌词 */
+.pl-sheet { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-right: 0; border-radius: 12px 0 0 12px; background: var(--surface); }
+.pl-tools { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 50px; padding: 10px 14px 10px 26px; }
+.pl-sync { display: inline-flex; min-width: 0; flex: 1; align-items: center; gap: 8px; color: var(--ink-3); font-size: 12px; }
+.pl-sync > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-sync i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--line-strong); }
+.pl-sync.is-exact i { background: var(--success); }
+.pl-sync.is-smart i { background: var(--warning-solid); }
+.pl-sync svg { width: 13px; height: 13px; flex: none; }
+.pl-offset { display: flex; align-items: center; }
+.pl-offset button { display: grid; width: 24px; height: 28px; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--ink-3); }
+.pl-offset button:hover { background: var(--hover); color: var(--ink); }
+.pl-offset .pl-offset-value { width: 48px; font-size: 11px; }
+.pl-offset svg { width: 13px; height: 13px; }
+.pl-tools > button:last-child { margin-left: 6px; }
+
+.pl-lyrics-wrap { position: relative; min-height: 0; flex: 1; }
+.pl-lyrics { position: relative; height: 100%; overflow-x: hidden; overflow-y: auto; padding: 4px 14px 0; mask-image: linear-gradient(to bottom, transparent, #000 20px, #000 calc(100% - 56px), transparent); }
+/* 末句也能滚到视口中间 */
+.pl-lyrics::after { display: block; height: 52%; content: ""; }
+.pl-line-item:first-child { padding-top: 14px; }
+.pl-section { display: block; margin: 22px 12px 4px; color: var(--ink-3); font-size: 12px; }
+.pl-line-item:first-child .pl-section { margin-top: 0; }
+.pl-line { display: flex; width: 100%; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 12px; border: 0; border-radius: 8px; background: none; color: var(--ink-3); text-align: left; }
+.pl-line:hover { background: var(--hover); }
+.pl-line-copy { display: grid; min-width: 0; gap: 1px; }
+.pl-line-text { justify-self: start; font-size: 20px; font-weight: 500; letter-spacing: -0.005em; line-height: 1.5; overflow-wrap: anywhere; }
+/* 「减少动态效果」会给所有元素加极短的过渡，透明字色晚一帧恢复，换句时就会闪空 */
+.pl-line, .pl-line-text { transition: none !important; }
+.pl-line-trans { font-size: 13px; line-height: 1.55; }
+.pl-line:hover:not(.is-active) .pl-line-text { color: var(--ink-2); }
+.pl-line.is-active { color: var(--ink-2); }
+/* 当前句按进度从左到右染色 */
+.pl-line.is-active .pl-line-text { background: linear-gradient(90deg, var(--music) var(--sung, 0%), var(--ink) var(--sung, 0%)); background-clip: text; color: transparent; font-weight: 600; }
+.pl-line-time { flex: none; color: var(--ink-3); font-size: 11px; opacity: 0; transition: opacity 0.12s; }
+.pl-line:is(:hover, :focus-visible, .is-active) .pl-line-time { opacity: 1; }
+.pl-return { position: absolute; bottom: 16px; left: 50%; box-shadow: var(--shadow-2); transform: translateX(-50%); }
+.pl-empty { display: grid; height: 100%; place-content: center; justify-items: center; gap: 4px; padding: 0 32px 40px; text-align: center; }
+.pl-empty strong { font-size: 15px; font-weight: 600; }
+.pl-empty p { max-width: 34em; margin: 0; color: var(--ink-3); font-size: 13px; }
+
+/* 走带 */
+.pl-transport { display: flex; height: 72px; flex: none; align-items: center; gap: 12px; padding: 0 16px 0 14px; }
+.pl-buttons { display: flex; flex: none; align-items: center; gap: 3px; }
+.pl-buttons .sd-tool { min-width: 32px; height: 32px; }
+.pl-buttons .sd-tool svg { width: 16px; height: 16px; }
+.pl-buttons .ad-wave-play { width: 42px; height: 42px; margin: 0 5px; }
+.pl-buttons .ad-wave-play svg { width: 18px; height: 18px; }
+.pl-buttons .ad-wave-play:disabled { opacity: 0.4; pointer-events: none; }
+.pl-transport .sd-volume .ui-slider { display: block; }
+.pl-time { flex: none; color: var(--ink-3); font-size: 12px; }
+.pl-wave { position: relative; min-width: 60px; flex: 1; }
+.pl-wave .ad-wave-canvas { height: 40px; }
+.pl-tip { position: absolute; bottom: calc(100% + 4px); padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); box-shadow: var(--shadow-2); color: var(--ink); font-size: 11px; pointer-events: none; transform: translateX(-50%); }
+
+@media (max-width: 860px) {
+  .pl-body { grid-template-columns: 208px minmax(0, 1fr); }
+  .pl-tools .sd-tool:has(> svg) > span, .pl-jump { display: none; }
+  .pl-transport .sd-volume .ui-slider { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-meter.is-playing i { animation: none; transform: scaleY(0.7); }
+}

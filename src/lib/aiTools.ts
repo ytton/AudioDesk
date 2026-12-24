@@ -521,7 +521,7 @@ export function aiToolDescriptors(): AiToolDef[] {
       inputSchema: {
         type: "object",
         properties: {
-          model: { type: "string", description: "可选，模型家族或模型包 ID；使用 YuE2 时传 yue2 或 yue2_main_q8_0" },
+          model: { type: "string", description: "可选，模型家族或模型包 ID；使用 YuE2 时传 yue2 或 yue2_main_q8_0，使用 ACE Music v1 Flash 时传 ace_music" },
           title: { type: "string", description: "可选，作品标题" },
           prompt: { type: "string", description: "音乐风格描述。YuE2 推荐按：语言、流派、情绪、主唱、主要乐器、BPM、调性、制作风格" },
           lyrics: { type: "string", description: "可选，结构化歌词；推荐使用 [Intro]/[Verse]/[Chorus]/[Bridge]/[Outro]" },
@@ -542,7 +542,7 @@ export function aiToolDescriptors(): AiToolDef[] {
           narLoraScale: { type: "number", description: "可选，YuE2 NAR LoRA 强度（默认 1.0，0 表示禁用）" },
           lora: { type: "string", description: "可选，ACE-Step 等单轨模型的 LoRA/LoKr .safetensors 绝对路径" },
           loraScale: { type: "number", description: "可选，单轨 LoRA 强度（默认 1.0）" },
-          durationSec: { type: "number", description: "可选，期望时长。YuE2 不支持精确秒数，此值仅用于检查歌词结构并返回警告" },
+          durationSec: { type: "number", description: "可选，期望时长。YuE2 不支持精确秒数，此值仅用于检查歌词结构并返回警告；ACE Music 按此秒数生成，不传时只有 30 秒，最长 600" },
           lengthPreset: { type: "string", description: "可选，长度档位；YuE2 根据建议歌词行数近似控制", enum: ["short", "about_one_minute", "standard", "long"] },
           seed: { type: "number", description: "可选，非负随机种子；固定后更容易复现" },
         },

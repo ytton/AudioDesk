@@ -26,6 +26,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input, Textarea } from "@/components/ui/input";
 import { claimAudio, releaseAudio } from "@/lib/audioPlayback";
 import { ensureMonoWav } from "@/lib/audioPrep";
+import { openContextMenu, type MenuEntry } from "@/lib/contextMenu";
+import { revealFile } from "@/lib/fileActions";
 import { native } from "@/lib/native";
 import { createPending } from "@/lib/results";
 import type { Settings, VoiceEntry } from "@/lib/types";
@@ -54,6 +56,7 @@ function VoiceCard(props: {
   selected: boolean;
   onSelect: () => void;
   onUse: () => void;
+  onMenu: (event: React.MouseEvent, preview: MenuEntry) => void;
 }) {
   const v = props.voice;
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -93,6 +96,7 @@ function VoiceCard(props: {
       tabIndex={0}
       aria-pressed={props.selected}
       onClick={props.onSelect}
+      onContextMenu={(event) => props.onMenu(event, v.wavPath && { id: "play", label: playing ? "停止试听" : "试听", icon: playing ? Pause : Play, run: togglePlay })}
       onKeyDown={(e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
@@ -113,10 +117,10 @@ function VoiceCard(props: {
         <VoiceAvatar voice={v} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-1.5">
-            <strong className="truncate text-[13.5px] font-semibold leading-snug text-foreground">{v.displayName}</strong>
+            <strong className="truncate text-[14px] font-semibold leading-snug text-foreground">{v.displayName}</strong>
             {v.owned === false && <span className="ad-chip">外部</span>}
           </div>
-          <p className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+          <p className="mt-0.5 text-[12px] tabular-nums text-muted-foreground">
             {takes.length > 1 ? `${takes.length} 段录音` : "单段参考"}
             {totalSec > 0 ? ` · ${totalSec.toFixed(1)}s` : ""}
           </p>
@@ -208,8 +212,48 @@ export function VoicesPage(props: {
   const [conflict, setConflict] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
+  // 从右键菜单进入编辑时要先切到那张卡，切换本身会退出编辑，所以记下来再打开
+  const editAfterSelect = useRef("");
+  function editVoice(id: string) {
+    if (id === current?.id) setEditingMeta(true);
+    else {
+      editAfterSelect.current = id;
+      setSelected(id);
+    }
+  }
+
+  async function exportPackage(voice: VoiceEntry) {
+    try {
+      const dest = await native.saveFileDialog("导出角色音色包", `${voice.id}.adv`);
+      if (!dest) return;
+      await native.exportVoicePackage(voice.id, dest);
+      props.onNotice(`已导出角色音色包（${voice.takes?.length ?? 1} 段录音）`);
+    } catch (err) {
+      props.onNotice(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  function openVoiceMenu(event: React.MouseEvent, voice: VoiceEntry, preview: MenuEntry) {
+    openContextMenu(event, {
+      label: `${voice.displayName} 的操作`,
+      entries: [
+        { id: "use", label: "用于配音创作", icon: Sparkles, run: () => props.onUse(voice.id) },
+        preview,
+        "separator",
+        { id: "edit", label: "编辑名称与标签", icon: Pencil, run: () => editVoice(voice.id) },
+        props.onManageInLab && { id: "lab", label: "在工作室中管理", icon: Layers, run: () => props.onManageInLab?.(voice.id) },
+        "separator",
+        { id: "export", label: "导出音色包…", icon: Package, run: () => void exportPackage(voice) },
+        voice.wavPath && { id: "reveal", label: "打开文件所在位置", icon: FolderOpen, run: () => revealFile(voice.wavPath!) },
+        "separator",
+        { id: "remove", label: "删除音色…", icon: Trash2, danger: true, run: () => { setSelected(voice.id); setDeleteOpen(true); } },
+      ],
+    });
+  }
+
   useEffect(() => {
-    setEditingMeta(false);
+    setEditingMeta(Boolean(current && editAfterSelect.current === current.id));
+    editAfterSelect.current = "";
     setDisplayName(current?.displayName ?? "");
     setTags((current?.tags ?? []).join(", "));
   }, [current?.id]);
@@ -351,7 +395,7 @@ export function VoicesPage(props: {
         <label className="relative min-w-[200px] max-w-[290px] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            className="h-8 bg-white pr-8 pl-8 text-[12.5px]"
+            className="h-8 pr-8 pl-8 text-[13px]"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索角色、语种、标签或台词…"
@@ -419,9 +463,9 @@ export function VoicesPage(props: {
         <div className="tool-scroll min-h-0 p-0.5">
           {props.voices.length === 0 ? (
             <div className="ad-drop min-h-[320px] content-center p-8">
-              <AudioLines className="size-8 text-[#7d93b8]" />
+              <AudioLines className="size-8 text-muted-foreground" />
               <p className="text-[15px] font-medium">还没有角色音色卡</p>
-              <p className="max-w-[420px] text-center text-[12.5px] leading-relaxed text-muted-foreground">
+              <p className="max-w-[420px] text-center text-[13px] leading-relaxed text-muted-foreground">
                 每张角色卡可以收纳同一角色的中 / 日 / 英多国配音与多种语气，避免音色越积越乱。
               </p>
               <div className="mt-2 flex flex-wrap justify-center gap-2">
@@ -460,6 +504,7 @@ export function VoicesPage(props: {
                   selected={selected === v.id}
                   onSelect={() => setSelected(v.id)}
                   onUse={() => props.onUse(v.id)}
+                  onMenu={(event, preview) => openVoiceMenu(event, v, preview)}
                 />
               ))}
             </div>
@@ -482,7 +527,7 @@ export function VoicesPage(props: {
                         </h2>
                         {current.owned === false && <span className="ad-chip">外部</span>}
                       </div>
-                      <p className="mt-0.5 truncate text-[11.5px] tabular-nums text-muted-foreground" title={`ID: ${current.id}`}>
+                      <p className="mt-0.5 truncate text-[12px] tabular-nums text-muted-foreground" title={`ID: ${current.id}`}>
                         {[
                           currentLangs.length > 0 ? `${currentLangs.length} 种语种` : "",
                           `${current.takes?.length ?? 1} 段录音`,
@@ -540,7 +585,7 @@ export function VoicesPage(props: {
                         <label className="ad-field">
                           <span>角色名</span>
                           <Input
-                            className="h-8 bg-white text-[12.5px]"
+                            className="h-8 text-[13px]"
                             value={displayName}
                             onChange={(e) => setDisplayName(e.target.value)}
                             onKeyDown={(e) => {
@@ -551,7 +596,7 @@ export function VoicesPage(props: {
                         <label className="ad-field">
                           <span>标签</span>
                           <Input
-                            className="h-8 bg-white text-[12.5px]"
+                            className="h-8 text-[13px]"
                             value={tags}
                             onChange={(e) => setTags(e.target.value)}
                             onKeyDown={(e) => {
@@ -586,12 +631,12 @@ export function VoicesPage(props: {
                         key={current.wavPath}
                         src={convertFileSrc(current.wavPath)}
                         compact
-                        accent="#1a73e8"
-                        className="ad-wave-speech"
+                        tone="voice"
+                        
                       />
                     </div>
                   ) : (
-                    <p className="rounded-[6px] bg-[#fdf6ec] px-3 py-2 text-[12px] text-warning">缺少代表段音频，无法试听</p>
+                    <p className="rounded-[6px] bg-warning-soft px-3 py-2 text-[12px] text-warning">缺少代表段音频，无法试听</p>
                   )}
                 </div>
 
@@ -627,16 +672,7 @@ export function VoicesPage(props: {
                   className="size-8 shrink-0"
                   title="导出 .adv 角色音色包"
                   aria-label="导出 .adv 角色音色包"
-                  onClick={async () => {
-                    const dest = await native.saveFileDialog("导出角色音色包", `${current.id}.adv`);
-                    if (!dest) return;
-                    try {
-                      await native.exportVoicePackage(current.id, dest);
-                      props.onNotice(`已导出角色音色包（${current.takes?.length ?? 1} 段录音）`);
-                    } catch (err) {
-                      props.onNotice(err instanceof Error ? err.message : String(err));
-                    }
-                  }}
+                  onClick={() => void exportPackage(current)}
                 >
                   <Package className="size-3.5" />
                 </Button>
@@ -644,7 +680,7 @@ export function VoicesPage(props: {
             </>
           ) : (
             <div className="grid flex-1 place-content-center text-center">
-              <p className="text-[12.5px] text-muted-foreground">点击左侧任意角色卡查看多语种配音详情</p>
+              <p className="text-[13px] text-muted-foreground">点击左侧任意角色卡查看多语种配音详情</p>
             </div>
           )}
         </aside>
@@ -669,7 +705,7 @@ export function VoicesPage(props: {
             </div>
           </div>
           {conflict && (
-            <p role="status" className="rounded-[6px] bg-[#fdf3f2] px-3 py-2 text-[12px] text-destructive">
+            <p role="status" className="rounded-[6px] bg-danger-soft px-3 py-2 text-[12px] text-destructive">
               同名角色音色已存在。可修改名称后导入，或直接覆盖原有音色。
             </p>
           )}

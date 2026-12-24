@@ -55,7 +55,7 @@ function baseName(path: string): string {
 }
 
 /** 家族下拉的候选：可以按 GGUF 加载的家族 + 检测不到时的兜底 */
-const familyOptions = families
+const familyOptions = () => families
   .map((family) => ({ value: family.family, label: `${family.display_name || family.family}` }))
   .sort((a, b) => a.label.localeCompare(b.label, "zh-Hans-CN"));
 
@@ -466,15 +466,15 @@ export function ModelImportDialog(props: {
               {dragging && (
                 <div className="grid h-[116px] place-content-center gap-1 text-center">
                   <FolderOpen className="mx-auto size-5 text-primary" />
-                  <p className="text-[12.5px] font-medium text-primary">松手就开始识别</p>
-                  <p className="text-[11.5px] text-muted-foreground">文件夹会扫描子目录，多个文件也能一起拖</p>
+                  <p className="text-[13px] font-medium text-primary">松手就开始识别</p>
+                  <p className="text-[12px] text-muted-foreground">文件夹会扫描子目录，多个文件也能一起拖</p>
                 </div>
               )}
               {!sources && !dragging && (
                 <div className="grid h-[116px] place-content-center gap-1 text-center">
                   <PackageSearch className="mx-auto size-5 text-muted-foreground" />
-                  <p className="text-[12.5px]">把模型文件夹或文件拖到这里，也可以点上面两个按钮</p>
-                  <p className="text-[11.5px] text-muted-foreground">
+                  <p className="text-[13px]">把模型文件夹或文件拖到这里，也可以点上面两个按钮</p>
+                  <p className="text-[12px] text-muted-foreground">
                     官方包按文件名自动对位；认不出的 GGUF 会当成微调模型，读文件头认出家族后登记
                   </p>
                 </div>
@@ -482,25 +482,25 @@ export function ModelImportDialog(props: {
 
               {sources && complete.length === 0 && newModels.length === 0 && !scanning && !dragging && (
                 <div className="grid gap-1.5 p-1">
-                  <p className="text-[12.5px] text-warning">
+                  <p className="text-[13px] text-warning">
                     {sources.length === 0 ? "还没有选择文件" : "这些文件没有对上模型目录里的任何包"}
                   </p>
                   {torchWeights.length > 0 && (
-                    <p className="text-[11.5px] text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       其中 {torchWeights.map((file) => file.name).join("、")} 是训练框架的原始权重
                       （.ckpt / .pth / .safetensors），AudioDesk 直接加载 GGUF。先用引擎目录里的 audiocpp_gguf
                       转成 .gguf（加 --family 指定模型族），再把转好的 .gguf 拖进来——它会被登记成新的本地模型。
                     </p>
                   )}
                   {partial.length > 0 && (
-                    <p className="text-[11.5px] text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       最接近的是「{partial[0].family.display_name} · {partial[0].pkg.id}」，
                       还差 {partial[0].missing.length} 个文件：
                       {partial[0].missing.map((name) => name.split(/[\\/]/).pop()).join("、")}
                     </p>
                   )}
                   {partial.length === 0 && sources.length > 0 && torchWeights.length === 0 && (
-                    <p className="text-[11.5px] text-muted-foreground">
+                    <p className="text-[12px] text-muted-foreground">
                       这条链路只认模型目录里已有的包（比如 .gguf 的量化版本），规则外的模型不会被加进来。
                     </p>
                   )}
@@ -534,10 +534,10 @@ export function ModelImportDialog(props: {
                             <span className="ad-chip shrink-0">{item.pkg.precision || item.pkg.id}</span>
                             {installed && <span className="ad-chip ad-chip-success shrink-0">已安装</span>}
                           </span>
-                          <span className="truncate text-[11.5px] text-muted-foreground">
+                          <span className="truncate text-[12px] text-muted-foreground">
                             {item.pkg.id} · {formatBytes(item.sizeBytes)} · {item.files.length} 个文件
                           </span>
-                          <span className="truncate text-[11px] text-muted-foreground" title={item.dir}>
+                          <span className="truncate text-[12px] text-muted-foreground" title={item.dir}>
                             → {item.dir}
                           </span>
                         </span>
@@ -550,11 +550,11 @@ export function ModelImportDialog(props: {
               {newModels.length > 0 && !dragging && (
                 <div className={`grid gap-1.5 ${complete.length > 0 ? "mt-2 border-t border-border pt-2" : ""}`}>
                   <div className="px-0.5">
-                    <p className="flex items-center gap-1.5 text-[12.5px] font-medium">
+                    <p className="flex items-center gap-1.5 text-[13px] font-medium">
                       <PackagePlus className="size-3.5 text-primary" />
                       登记成新的本地模型（{newModels.length}）
                     </p>
-                    <p className="mt-0.5 text-[11.5px] text-muted-foreground">
+                    <p className="mt-0.5 text-[12px] text-muted-foreground">
                       这些 GGUF 不在模型目录里，读文件头认出家族后就能当微调模型用：出现在该家族下，任务里直接可选。
                     </p>
                   </div>
@@ -582,21 +582,21 @@ export function ModelImportDialog(props: {
                               </strong>
                               {item.info?.precision && <span className="ad-chip shrink-0">{item.info.precision}</span>}
                               {item.info?.tensors ? (
-                                <span className="shrink-0 text-[11px] text-muted-foreground">{item.info.tensors} 张量</span>
+                                <span className="shrink-0 text-[12px] text-muted-foreground">{item.info.tensors} 张量</span>
                               ) : null}
                               {item.inspecting && (
-                                <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
+                                <span className="flex shrink-0 items-center gap-1 text-[12px] text-muted-foreground">
                                   <Loader2 className="size-3 animate-spin" />
                                   读取中
                                 </span>
                               )}
                             </div>
-                            <span className="truncate text-[11.5px] text-muted-foreground" title={item.path}>
+                            <span className="truncate text-[12px] text-muted-foreground" title={item.path}>
                               {item.fileName}
                               {item.size > 0 ? ` · ${formatBytes(item.size)}` : ""}
                               {item.info?.sourceFormat ? ` · 由 ${item.info.sourceFormat} 转换` : ""}
                             </span>
-                            {item.error && <span className="text-[11px] text-warning">{item.error}</span>}
+                            {item.error && <span className="text-[12px] text-warning">{item.error}</span>}
                           </div>
                         </div>
                         {!item.inspecting && (
@@ -611,7 +611,7 @@ export function ModelImportDialog(props: {
                             <AppSelect
                               value={item.family}
                               onValueChange={(familyId) => patchDraft(item.path, { family: familyId })}
-                              items={familyOptions}
+                              items={familyOptions()}
                               placeholder="选择家族"
                               allowEmpty
                               emptyLabel="选择家族"
@@ -627,12 +627,12 @@ export function ModelImportDialog(props: {
 
               {partial.length > 0 && complete.length > 0 && !dragging && (
                 <details className="mt-1 px-1">
-                  <summary className="cursor-pointer text-[11.5px] text-muted-foreground">
+                  <summary className="cursor-pointer text-[12px] text-muted-foreground">
                     另有 {partial.length} 个包只对上一部分文件（缺料，暂不能导入）
                   </summary>
                   <ul className="mt-1 grid gap-[3px] pl-1">
                     {partial.slice(0, 8).map((item) => (
-                      <li key={item.pkg.id} className="text-[11px] text-muted-foreground">
+                      <li key={item.pkg.id} className="text-[12px] text-muted-foreground">
                         {item.family.display_name} · {item.pkg.id} — 缺{" "}
                         {item.missing.map((name) => name.split(/[\\/]/).pop()).join("、")}
                       </li>
@@ -643,7 +643,7 @@ export function ModelImportDialog(props: {
             </div>
 
             {importedInstalled.length > 0 && (
-              <p className="text-[11.5px] text-warning">
+              <p className="text-[12px] text-warning">
                 有 {importedInstalled.length} 个已安装的包被勾选，导入会覆盖同名文件。
               </p>
             )}
@@ -686,7 +686,7 @@ export function ModelImportDialog(props: {
             )}
 
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11.5px] text-muted-foreground">
+              <span className="text-[12px] text-muted-foreground">
                 {chosen.length === 0 && registerable.length === 0
                   ? "勾选要导入的模型"
                   : [

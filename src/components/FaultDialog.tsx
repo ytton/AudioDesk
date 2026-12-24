@@ -55,7 +55,7 @@ export function FaultDialog() {
               {current.operation ? ` · ${current.operation}` : ""}
             </p>
             {(current.stack || current.details) && (
-              <pre className="tool-scroll max-h-[min(240px,40vh)] whitespace-pre-wrap rounded-[6px] bg-muted p-2 text-[11px] text-secondary">
+              <pre className="tool-scroll max-h-[min(240px,40vh)] whitespace-pre-wrap rounded-[6px] bg-muted p-2 text-[12px] text-secondary">
                 {current.details || current.stack}
               </pre>
             )}

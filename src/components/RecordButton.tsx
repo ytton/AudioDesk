@@ -61,7 +61,7 @@ export function RecordButton(props: {
     <Button
       variant="outline"
       disabled={busy}
-      className={rec ? "border-[#e7bfae] bg-[#fdf3f2] text-destructive hover:bg-[#fbe9e6]" : undefined}
+      className={rec ? "border-danger-line bg-danger-soft text-destructive hover:bg-danger-soft" : undefined}
       onClick={() => void toggle()}
     >
       {rec ? (

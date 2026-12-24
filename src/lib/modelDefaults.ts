@@ -1,5 +1,5 @@
 import { families, recommendedPackage, supportsAudioTool, supportsMusic, supportsSfx, supportsSpeech } from "./catalog";
-import { sfxPackages, speechPackages } from "./modelOptions";
+import { isComponentPackage, sfxPackages, speechPackages } from "./modelOptions";
 import type { ModelFamily, ModelOperation, ModelPackage } from "./types";
 
 export const MODEL_OPERATIONS: { id: ModelOperation; label: string }[] = [
@@ -38,8 +38,12 @@ export function modelsForOperation(operation: ModelOperation): ModelFamily[] {
       .filter(family => family.packages.length > 0)
       .sort((a, b) => (SFX_FAMILY_PRIORITY[a.family] ?? 99) - (SFX_FAMILY_PRIORITY[b.family] ?? 99));
   }
-  return families.filter(family => family.packages.length > 0 &&
-    (operation === "music" ? supportsMusic(family) : supportsAudioTool(family, operation)));
+  return families
+    .filter(family => operation === "music" ? supportsMusic(family) : supportsAudioTool(family, operation))
+    .map(family => family.packages.some(isComponentPackage)
+      ? { ...family, packages: family.packages.filter(pkg => !isComponentPackage(pkg)) }
+      : family)
+    .filter(family => family.packages.length > 0);
 }
 
 export function operationPackage(available: ModelFamily[], packageId: string) {

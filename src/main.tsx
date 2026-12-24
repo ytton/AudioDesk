@@ -1,21 +1,31 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { FaultDialog } from "@/components/FaultDialog";
-import { MusicPlayerWindow } from "@/components/MusicPlayerWindow";
+import { ContextMenuHost } from "@/components/ui/context-menu";
+import { Toaster } from "@/components/shell/Toaster";
 import { setupDevPreview } from "@/dev/preview";
 import { installGlobalFaultHandlers } from "@/lib/faults";
+import { syncEngineCatalog } from "@/lib/engineCatalog";
 import { loadLocalModels } from "@/lib/localModels";
+import { suppressBrowserMenu } from "@/lib/contextMenu";
+import { initTheme } from "@/lib/theme";
+import { trackInputModality } from "@/lib/inputModality";
 import "./index.css";
+import "./styles/studio.css";
 
-setupDevPreview();
+// 主窗口和播放器窗口共用一个入口，但各自只加载自己那份代码
+const App = lazy(() => import("./App"));
+const MusicPlayerWindow = lazy(() => import("@/components/MusicPlayerWindow").then((m) => ({ default: m.MusicPlayerWindow })));
+
+// 浏览器预览用的假 IPC 只在开发时存在，不打进正式包
+if (import.meta.env.DEV) setupDevPreview();
 installGlobalFaultHandlers();
+initTheme();
+trackInputModality();
+suppressBrowserMenu();
 
 const isMusicPlayerWindow = new URLSearchParams(window.location.search).get("window") === "music-player";
-if (isMusicPlayerWindow) {
-  document.documentElement.classList.add("is-music-player-window");
-}
 
 function installScrollFade() {
   const timers = new WeakMap<EventTarget, number>();
@@ -42,17 +52,19 @@ function render() {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <ErrorBoundary variant="shell">
-        {isMusicPlayerWindow ? <MusicPlayerWindow /> : <App />}
+        <Suspense fallback={null}>{isMusicPlayerWindow ? <MusicPlayerWindow /> : <App />}</Suspense>
       </ErrorBoundary>
+      <Toaster />
+      <ContextMenuHost />
       <FaultDialog />
     </StrictMode>,
   );
 }
 
-// 本地微调模型要在第一帧之前并进 catalog：页面里模型选择器、安装检测都直接读 families。
+// 引擎自带的新模型和本地微调模型要在第一帧之前并进 catalog：页面里模型选择器、安装检测都直接读 families。
 // 读文件失败或 IPC 还没就绪都不该拖住启动，1.5 秒兜底直接渲染。
 const bootstrap = Promise.race([
-  loadLocalModels(),
+  Promise.all([syncEngineCatalog(), loadLocalModels()]),
   new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
 ]);
 void bootstrap.catch(() => undefined).finally(render);

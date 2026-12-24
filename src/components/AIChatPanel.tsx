@@ -394,13 +394,13 @@ export function AIChatPanel(props: {
           <p className="flex items-center gap-1.5 text-[13px] font-medium leading-tight">
             AI 助手
             {ai.toolsEnabled && (
-              <span className="inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-px text-[10px] font-normal text-accent-foreground" title={`可调用 ${toolsCount} 个软件功能工具`}>
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-accent px-1.5 py-px text-[11px] font-normal text-accent-foreground" title={`可调用 ${toolsCount} 个软件功能工具`}>
                 <Wrench className="size-2.5" aria-hidden="true" />
                 工具
               </span>
             )}
           </p>
-          <p className="truncate text-[11px] leading-tight text-muted-foreground">{configured ? activeModelLabel : "未配置模型"}</p>
+          <p className="truncate text-[12px] leading-tight text-muted-foreground">{configured ? activeModelLabel : "未配置模型"}</p>
         </div>
         <Button variant="ghost" size="icon" aria-label="关闭" onClick={props.onClose}>
           <X className="size-4" />
@@ -484,7 +484,7 @@ export function AIChatPanel(props: {
                             m.role === "user"
                               ? "rounded-tr-[4px] bg-primary text-white"
                               : m.error
-                                ? "rounded-tl-[4px] border border-destructive/40 bg-[#fdf3f2] text-destructive"
+                                ? "rounded-tl-[4px] border border-destructive/40 bg-danger-soft text-destructive"
                                 : "rounded-tl-[4px] border border-border bg-surface text-foreground"
                           }`}
                         >
@@ -516,14 +516,14 @@ export function AIChatPanel(props: {
           </div>
 
           <div className="relative shrink-0 border-t border-border p-2.5">
-            <div className="rounded-[12px] border border-input bg-surface transition-shadow focus-within:border-primary focus-within:shadow-[0_0_0_3px_rgba(36,107,233,0.1)]">
+            <div className="rounded-[12px] border border-input bg-surface transition-shadow focus-within:border-primary focus-within:shadow-[0_0_0_3px_var(--color-accent)]">
               {image && (
                 <div className="relative mr-auto ml-2 mt-2 w-fit">
                   <img src={image} alt="待发送图片" className="h-14 w-14 rounded-[8px] object-cover" />
                   <button
                     type="button"
                     aria-label="移除图片"
-                    className="absolute -right-1.5 -top-1.5 flex size-[18px] items-center justify-center rounded-full bg-[#202630]/80 text-white transition-opacity hover:opacity-100"
+                    className="absolute -right-1.5 -top-1.5 flex size-[18px] items-center justify-center rounded-full bg-black/70 text-white transition-opacity hover:opacity-100"
                     onClick={() => setImage(null)}
                   >
                     <X className="size-3" />
@@ -575,7 +575,7 @@ export function AIChatPanel(props: {
                     type="button"
                     aria-haspopup="menu"
                     aria-expanded={levelOpen}
-                    className={`flex items-center gap-1 rounded-full border px-2 py-[3px] text-[11px] leading-none transition-colors ${
+                    className={`flex items-center gap-1 rounded-full border px-2 py-[3px] text-[12px] leading-none transition-colors ${
                       level === "off"
                         ? "border-border text-muted-foreground hover:bg-soft hover:text-foreground"
                         : "border-primary/30 bg-accent text-accent-foreground"
@@ -590,7 +590,7 @@ export function AIChatPanel(props: {
                   {levelOpen && (
                     <div
                       role="menu"
-                      className="absolute bottom-full left-2.5 z-10 mb-1.5 w-32 rounded-[10px] border border-border bg-card p-1 shadow-[0_8px_24px_rgba(32,38,48,0.12)]"
+                      className="absolute bottom-full left-2.5 z-10 mb-1.5 w-32 rounded-[10px] border border-border bg-card p-1 shadow-lg"
                     >
                       {([["off", "关闭"], ["low", "低"], ["medium", "中"], ["high", "高"]] as const).map(([value, label]) => (
                         <button
@@ -655,7 +655,7 @@ function ToolRunBlock(props: { run: ToolRun }) {
       <X className="size-3 text-destructive" aria-hidden="true" />
     );
   return (
-    <div className="max-w-full overflow-hidden rounded-[10px] border border-border bg-muted/60 text-[11px]">
+    <div className="max-w-full overflow-hidden rounded-[10px] border border-border bg-muted/60 text-[12px]">
       <details>
         <summary className="flex cursor-pointer select-none items-center gap-1.5 px-2.5 py-1.5 text-muted-foreground transition-colors hover:text-foreground">
           <Wrench className="size-3 shrink-0" aria-hidden="true" />
@@ -668,11 +668,11 @@ function ToolRunBlock(props: { run: ToolRun }) {
         <div className="grid gap-1.5 border-t border-border px-2.5 py-1.5">
           <div>
             <p className="text-muted-foreground">参数</p>
-            <p className="select-text break-all font-mono text-[11px] text-secondary">{run.args || "{}"}</p>
+            <p className="select-text break-all font-mono text-[12px] text-secondary">{run.args || "{}"}</p>
           </div>
           <div>
             <p className="text-muted-foreground">结果</p>
-            <p className="select-text max-h-32 overflow-y-auto break-all font-mono text-[11px] text-secondary tool-scroll">{run.result || "…"}</p>
+            <p className="select-text max-h-32 overflow-y-auto break-all font-mono text-[12px] text-secondary tool-scroll">{run.result || "…"}</p>
           </div>
         </div>
       </details>
@@ -687,7 +687,7 @@ function CopyButton(props: { text: string }) {
       type="button"
       aria-label="复制全文"
       title="复制全文"
-      className="flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100"
+      className="flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-[12px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/msg:opacity-100"
       onClick={() => {
         void copyText(props.text).then(() => {
           setCopied(true);
@@ -715,7 +715,7 @@ function ThinkingBlock(props: { reasoning: string; streaming: boolean; mode: "co
       <button
         type="button"
         aria-expanded={open}
-        className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
+        className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-[12px] text-muted-foreground transition-colors hover:text-foreground"
         onClick={() => {
           touchedRef.current = true;
           setOpen((v) => !v);

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type SetStateAction } from "react";
 import { loadDraft, saveDraft } from "./db";
 
+const DRAFT_SAVE_DELAY = 250;
+
 export function draftStorageKey(page: string, mode?: string) {
   return mode ? `${page}:${mode}` : page;
 }
@@ -28,16 +30,42 @@ export function usePersistedDraft<T extends Record<string, unknown>>(page: strin
     });
     return () => { active = false; };
   }, [key, page, mode]);
+  // 每次按键都写库会拖慢输入；停顿后再写，离开页面或关窗时立即落盘
+  const pending = useRef<{ timer: number; write: () => void } | null>(null);
+  const flush = useRef(() => {
+    const job = pending.current;
+    if (!job) return;
+    window.clearTimeout(job.timer);
+    pending.current = null;
+    job.write();
+  });
+  const mounted = useRef(true);
   useEffect(() => {
     if (!canPersistDraft(state.ready, state.key, page, mode)) return;
-    let active = true;
-    void saveDraft(page, mode, state.data).then(() => {
-      if (active) setError("");
-    }).catch((err) => {
-      if (active) setError(`草稿保存失败，请保留当前页面：${err instanceof Error ? err.message : String(err)}`);
-    });
-    return () => { active = false; };
+    if (pending.current) window.clearTimeout(pending.current.timer);
+    const write = () => {
+      void saveDraft(page, mode, state.data).then(() => {
+        if (mounted.current) setError("");
+      }).catch((err) => {
+        if (mounted.current) setError(`草稿保存失败，请保留当前页面：${err instanceof Error ? err.message : String(err)}`);
+      });
+    };
+    pending.current = { timer: window.setTimeout(() => flush.current(), DRAFT_SAVE_DELAY), write };
   }, [state, page, mode]);
+  useEffect(() => {
+    const leave = flush.current;
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", leave);
+      leave();
+    };
+  }, [key]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   function setData(value: SetStateAction<T>) {
     setState((prev) => ({ ...prev, data: typeof value === "function" ? (value as (data: T) => T)(prev.data) : value }));
   }
