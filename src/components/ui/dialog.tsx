@@ -35,7 +35,8 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed left-1/2 top-[calc(48px+20px)] z-50 grid w-[min(520px,calc(100%-32px))] max-h-[calc(100vh-88px)] translate-x-[-50%] gap-3 overflow-y-auto rounded-[12px] border border-border bg-raised p-5 shadow-lg",
+        // 居中不用 transform：带 transform 的祖先会让里面的 fixed 浮层定位错并被裁掉
+        "fixed inset-x-0 top-[calc(48px+20px)] z-50 mx-auto grid w-[min(520px,calc(100%-32px))] max-h-[calc(100vh-88px)] gap-3 overflow-y-auto rounded-[12px] border border-border bg-raised p-5 shadow-lg",
         className,
       )}
       onPointerDownOutside={(e) => {

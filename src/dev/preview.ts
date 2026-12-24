@@ -20,7 +20,7 @@ const FAKE_SETTINGS = {
   preferChinaMirror: true,
   configWarning: null,
   modelDefaults: {},
-  window: { x: null, y: null, width: 1180, height: 812, maximized: false },
+  window: { x: null, y: null, width: 1280, height: 840, maximized: false },
   engine: { installRoot: "C:\\ProgramData\\AudioDesk\\engines", activeVersionDir: "C:\\ProgramData\\AudioDesk\\engines\\demo", backend: "auto", lastCheckAt: null, lastCheckTag: null, lastCheckError: null },
   paths: { modelsRoot: "E:\\audio.cpp\\models", resultsDir: "C:\\Users\\demo\\Music\\AudioDesk", voiceDir: "C:\\Users\\demo\\AppData\\Local\\AudioDesk\\voices" },
   runtime: { autoStartService: true, idleUnload: "immediate", port: 18080, host: "127.0.0.1", device: 0, threads: 4, maxLoadedModels: 1, lazyLoad: true },

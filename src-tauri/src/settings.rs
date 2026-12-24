@@ -16,13 +16,20 @@ pub struct WindowState {
     pub maximized: bool,
 }
 
+impl WindowState {
+    pub const DEFAULT_SIZE: (u32, u32) = (1280, 840);
+    pub const MIN_SIZE: (u32, u32) = (960, 672);
+    /// 0.2.0 及更早的默认值。存着这个尺寸说明用户没调过，跟着用新的默认值。
+    pub const PREVIOUS_DEFAULT_SIZE: (u32, u32) = (1180, 812);
+}
+
 impl Default for WindowState {
     fn default() -> Self {
         Self {
             x: None,
             y: None,
-            width: 1180,
-            height: 812,
+            width: Self::DEFAULT_SIZE.0,
+            height: Self::DEFAULT_SIZE.1,
             maximized: false,
         }
     }

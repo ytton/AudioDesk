@@ -72,6 +72,9 @@ export function RatingGroup({ option }: { option: Pick<ModelPickerOption, "speed
   );
 }
 
+/** 一行要放下头像、完整名称、规格和右侧评级，比并排的触发框宽 */
+const PANEL_WIDTH = 460;
+
 /**
  * 模型卡式选择器：触发器展示图标块 + 两行文字（名称粗体 + 规格/状态灰字），
  * 展开为带搜索的浮层。让模型选择看起来像「挑一张模型卡」而不是填表单。
@@ -89,7 +92,6 @@ export function ModelPickerSelect(props: {
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef(new Map<number, HTMLButtonElement>());
 
   const selected = useMemo(
@@ -157,36 +159,31 @@ export function ModelPickerSelect(props: {
         <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden="true" />
       </button>
 
-      <FloatingPopover open={open} anchor={rootRef.current} onClose={close}>
-          <div className="border-b border-border p-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <input
-                ref={inputRef}
-                autoFocus
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setHighlight(0);
-                }}
-                placeholder="搜索模型…"
-                aria-label="搜索模型"
-                className="ui-field h-8 w-full rounded-[8px] border border-input bg-surface pl-8 pr-2 text-[13px] placeholder:text-muted-foreground"
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setHighlight((h) => Math.max(0, Math.min(options.length - 1, e.key === "ArrowDown" ? h + 1 : h - 1)));
-                  } else if (e.key === "Enter") {
-                    e.preventDefault();
-                    if (options[highlight]) select(options[highlight].value);
-                  } else if (e.key === "Escape") {
-                    if (query) setQuery("");
-                    else close();
-                  }
-                }}
-              />
-            </div>
-          </div>
+      <FloatingPopover open={open} anchor={rootRef.current} onClose={close} width={PANEL_WIDTH}>
+          <label className="ui-option-search">
+            <Search aria-hidden="true" />
+            <input
+              autoFocus
+              className="ad-bare-input"
+              value={query}
+              placeholder="搜索模型"
+              aria-label="搜索模型"
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setHighlight(0);
+              }}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setHighlight((h) => Math.max(0, Math.min(options.length - 1, event.key === "ArrowDown" ? h + 1 : h - 1)));
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  if (options[highlight]) select(options[highlight].value);
+                }
+              }}
+            />
+          </label>
           <div className="tool-scroll min-h-0 flex-1 p-1.5">
             {options.length === 0 ? (
               <p className="px-2 py-4 text-center text-[12px] text-muted-foreground">无匹配模型</p>
@@ -219,7 +216,7 @@ export function ModelPickerSelect(props: {
                     )}
                     <ModelAvatar option={option} />
                     <span className="grid min-w-0 flex-1 gap-1">
-                      <span className={cn("truncate text-[13px] leading-tight", active ? "font-semibold text-primary" : "font-medium text-foreground")}>
+                      <span title={option.title} className={cn("truncate text-[13px] leading-tight", active ? "font-semibold text-primary" : "font-medium text-foreground")}>
                         {option.title}
                       </span>
                       <span className="flex min-w-0 items-center gap-1.5 leading-tight">

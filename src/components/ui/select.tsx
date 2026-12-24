@@ -9,6 +9,8 @@ const OPTIONS_GAP = 4;
 const OPTIONS_MAX_HEIGHT = 360;
 const OPTIONS_PANEL = "overflow-hidden rounded-[10px] border border-border bg-raised";
 
+const TRIGGER = "ui-field group flex min-h-[34px] w-full items-center justify-between gap-2 rounded-[8px] border border-input bg-card px-2.5 py-[6px] text-[13px] text-left text-foreground hover:bg-card disabled:opacity-50 data-[placeholder]:text-muted-foreground";
+
 export const Select = SelectPrimitive.Root;
 export const SelectGroup = SelectPrimitive.Group;
 export const SelectValue = SelectPrimitive.Value;
@@ -20,7 +22,7 @@ export const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "ui-field group flex min-h-[34px] w-full items-center justify-between gap-2 rounded-[8px] border border-input bg-card px-2.5 py-[6px] text-[13px] text-left text-foreground hover:bg-card disabled:opacity-50 data-[placeholder]:text-muted-foreground",
+      TRIGGER,
       className,
     )}
     {...props}
@@ -141,18 +143,25 @@ export function AppSelect(props: AppSelectProps) {
   );
 }
 
-/** 可搜索下拉：输入框即下拉框，直接输入过滤，无需先展开 */
+/** 弹层按最长的一项定宽：触发框可以很窄，名字仍要看得全。按全部选项算，过滤时宽度不会跳动。 */
+export function optionsWidth(items: readonly Pick<SelectOption, "label" | "badge" | "meta">[]): number {
+  const text = (value = "") => [...value].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e7f ? 13.5 : 7.6), 0);
+  const widest = Math.max(0, ...items.map((item) => text(item.label) + (item.meta ? text(item.meta) + 10 : 0) + (item.badge ? 62 : 0)));
+  return Math.round(Math.min(440, Math.max(240, widest + 64)));
+}
+
+/** 选项多时的下拉：触发框与普通下拉相同，弹层顶部多一个搜索框，展开即可打字过滤 */
 function SearchableSelect(props: AppSelectProps & { value: string }) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [highlight, setHighlight] = React.useState(0);
-  const rootRef = React.useRef<HTMLDivElement>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
   const rowRefs = React.useRef(new Map<number, HTMLButtonElement>());
+  const listId = React.useId();
 
   const selected = props.items.find((item) => item.value === props.value);
-  // 展开后输入框用来打字，标签只在收起时显示，和普通下拉一致
-  const closedBadge = open ? undefined : selected?.badge;
+  const label = selected?.label ?? (props.allowEmpty ? props.emptyLabel ?? "不使用" : undefined);
+  const width = React.useMemo(() => optionsWidth(props.items), [props.items]);
   const keyword = query.trim().toLowerCase();
 
   const options: SelectOption[] = React.useMemo(() => {
@@ -162,7 +171,7 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
           `${item.label} ${item.description ?? ""} ${item.meta ?? ""}`.toLowerCase().includes(keyword),
         )
       : base;
-    return props.allowEmpty
+    return props.allowEmpty && !keyword
       ? [{ value: EMPTY, label: props.emptyLabel ?? "不使用" }, ...list]
       : list;
   }, [props.items, props.allowEmpty, props.emptyLabel, keyword]);
@@ -171,84 +180,80 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
     if (open) rowRefs.current.get(highlight)?.scrollIntoView({ block: "nearest" });
   }, [highlight, open]);
 
-  function close() {
+  function show() {
+    setQuery("");
+    setHighlight(Math.max(0, props.items.filter((item) => item.value).findIndex((item) => item.value === props.value) + (props.allowEmpty ? 1 : 0)));
+    setOpen(true);
+  }
+
+  const close = React.useCallback(() => {
     setOpen(false);
     setQuery("");
-  }
+  }, []);
 
   function select(value: string) {
     props.onValueChange(value === EMPTY ? "" : value);
     close();
-    inputRef.current?.blur();
+    triggerRef.current?.focus();
   }
 
   return (
-    <div ref={rootRef} className={cn("relative", props.className)}>
-      <div className="relative">
-        {open && <Search className="pointer-events-none absolute left-[10px] top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />}
-        <input
-          id={props.id}
-          ref={inputRef}
-          role="combobox"
-          aria-expanded={open}
-          aria-label={props.placeholder}
-          disabled={props.disabled}
-          className={cn(
-            "ui-field flex min-h-[34px] w-full items-center truncate rounded-[8px] border border-input bg-card px-2.5 py-[6px] text-left text-[13px] text-foreground placeholder:text-muted-foreground hover:bg-card disabled:opacity-50",
-            open ? "pl-[31px] pr-8" : closedBadge ? "cursor-pointer pr-[88px]" : "cursor-pointer pr-8",
-          )}
-          value={open ? query : (selected?.label ?? "")}
-          placeholder={open ? "输入关键词过滤…" : (props.placeholder ?? "点击选择")}
-          onFocus={() => {
-            setOpen(true);
-            setQuery("");
-            const index = options.findIndex((item) => item.value === props.value);
-            setHighlight(index >= 0 ? index : 0);
-          }}
-          onChange={(e) => {
-            setOpen(true);
-            setQuery(e.target.value);
-            setHighlight(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-              e.preventDefault();
-              if (!open) setOpen(true);
-              setHighlight((h) => {
-                const next = e.key === "ArrowDown" ? h + 1 : h - 1;
-                return Math.max(0, Math.min(options.length - 1, next));
-              });
-            } else if (e.key === "Enter") {
-              e.preventDefault();
-              if (open && options[highlight]) select(options[highlight].value);
-              else setOpen(true);
-            } else if (e.key === "Escape") {
-              if (query) setQuery("");
-              else {
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        id={props.id}
+        role="combobox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        aria-haspopup="listbox"
+        aria-label={props.placeholder}
+        disabled={props.disabled}
+        data-state={open ? "open" : "closed"}
+        data-placeholder={label ? undefined : ""}
+        className={cn(TRIGGER, "min-w-0", props.className)}
+        onClick={() => (open ? close() : show())}
+        onKeyDown={(event) => {
+          if (open || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+          event.preventDefault();
+          show();
+        }}
+      >
+        <span className="min-w-0 truncate">{label ?? props.placeholder ?? "点击选择"}</span>
+        {selected?.badge && <span className="ml-auto flex shrink-0"><OptionBadge badge={selected.badge} /></span>}
+        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+      </button>
+      <FloatingPopover open={open} anchor={triggerRef.current} onClose={close} width={width} gap={OPTIONS_GAP} maxHeight={OPTIONS_MAX_HEIGHT} className={OPTIONS_PANEL}>
+        <label className="ui-option-search">
+          <Search aria-hidden="true" />
+          <input
+            autoFocus
+            className="ad-bare-input"
+            value={query}
+            placeholder="搜索"
+            aria-label="搜索选项"
+            aria-controls={listId}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setHighlight(0);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing) return;
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                event.preventDefault();
+                setHighlight((h) => Math.max(0, Math.min(options.length - 1, event.key === "ArrowDown" ? h + 1 : h - 1)));
+              } else if (event.key === "Enter") {
+                event.preventDefault();
+                if (options[highlight]) select(options[highlight].value);
+              } else if (event.key === "Tab") {
+                event.preventDefault();
                 close();
-                inputRef.current?.blur();
+                triggerRef.current?.focus();
               }
-            } else if (e.key === "Tab") {
-              close();
-            }
-          }}
-        />
-        {closedBadge && <span className="pointer-events-none absolute right-8 top-1/2 flex -translate-y-1/2"><OptionBadge badge={closedBadge} /></span>}
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label="展开选项"
-          className="absolute right-[5px] top-1/2 flex size-6 -translate-y-1/2 items-center justify-center text-muted-foreground"
-          onClick={() => {
-            if (open) close();
-            else inputRef.current?.focus();
-          }}
-        >
-          <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} />
-        </button>
-      </div>
-      <FloatingPopover open={open} anchor={rootRef.current} onClose={close} gap={OPTIONS_GAP} maxHeight={OPTIONS_MAX_HEIGHT} className={OPTIONS_PANEL}>
-        <div className="tool-scroll min-h-0 flex-1 py-1 pl-1 [scrollbar-gutter:stable]" role="listbox" aria-label={props.placeholder}>
+            }}
+          />
+        </label>
+        <div id={listId} className="tool-scroll min-h-0 flex-1 py-1 pl-1 [scrollbar-gutter:stable]" role="listbox" aria-label={props.placeholder}>
           {options.length === 0 ? (
             <p className="px-2 py-3 text-center text-[12px] text-muted-foreground">无匹配项</p>
           ) : (
@@ -263,8 +268,10 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
                   }}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={checked}
                   className="ui-option"
+                  title={item.label}
                   data-state={checked ? "checked" : "unchecked"}
                   data-highlighted={index === highlight ? "" : undefined}
                   onPointerEnter={() => setHighlight(index)}
@@ -282,6 +289,6 @@ function SearchableSelect(props: AppSelectProps & { value: string }) {
           )}
         </div>
       </FloatingPopover>
-    </div>
+    </>
   );
 }

@@ -46,6 +46,9 @@ interface PingResult {
   scriptCurrent?: number;
 }
 
+/** 上次离开本页时的连接。回到本页先按它显示，不必每次从「正在检测」开始 */
+let lastPing: PingResult | null = null;
+
 /** 模型家族 + 量化包 → 模型卡选项：已安装优先，再按家族推荐包在前；友好名做主标题，家族/量化/大小做副标题，附速度/质量参考评级与厂商 logo */
 function modelPickerOptions(families: ModelFamily[], installed: ReadonlySet<string>): ModelPickerOption[] {
   return families
@@ -123,10 +126,11 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
     (sel) => draft.patch({ sep: sel }),
   );
 
-  // 连接状态机：checking 初始检测中；连续失败 2 次才降级 offline，避免单次超时造成状态跳变
-  const [conn, setConn] = useState<"checking" | "online" | "offline">("checking");
-  const [everConnected, setEverConnected] = useState(false);
-  const [ping, setPing] = useState<PingResult | null>(null);
+  // 连接状态机：checking 初始检测中。连上过的要连续失败 2 次才算断开，避免单次超时造成跳变；
+  // 从没连上过的一次失败就给出安装引导，不让人干等
+  const [conn, setConn] = useState<"checking" | "online" | "offline">(lastPing ? "online" : "checking");
+  const [ping, setPing] = useState<PingResult | null>(lastPing);
+  const everConnected = ping !== null;
   const failCount = useRef(0);
 
   const [info, setInfo] = useState<ResolveTimelineInfo | null>(null);
@@ -146,12 +150,17 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
     try {
       const r = await native.resolvePing();
       failCount.current = 0;
+      lastPing = r;
       setPing(r);
       setConn("online");
-      setEverConnected(true);
     } catch {
       failCount.current += 1;
-      if (failCount.current >= 2) setConn("offline");
+      if (!lastPing) setConn("offline");
+      else if (failCount.current >= 2) {
+        setConn("offline");
+        // 重新连上后时间线可能已经换了，清掉让它重读
+        setInfo(null);
+      }
     }
   }, []);
 
@@ -290,7 +299,17 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
     0,
   );
 
-  /* ────────────── 首次使用：安装引导（仅从未连接过时显示） ────────────── */
+  /* ────────────── 还没连上：只显示连接状态，不出现模型和片段 ────────────── */
+  if (conn === "checking") {
+    return (
+      <div className="ad-empty min-h-0 flex-1" role="status">
+        <Loader2 className="ad-empty-icon animate-spin" aria-hidden="true" />
+        <p>正在检测达芬奇连接…</p>
+      </div>
+    );
+  }
+
+  /* ────────────── 从未连上过：安装引导 ────────────── */
   if (conn === "offline" && !everConnected) {
     return (
       <div className="grid min-h-0 flex-1 place-items-center">
@@ -343,20 +362,14 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
                 className={`size-2 shrink-0 rounded-full ${
                   conn === "online"
                     ? "bg-success shadow-[0_0_0_3px_var(--color-success-soft)]"
-                    : conn === "checking"
-                      ? "animate-pulse bg-muted-foreground"
-                      : "bg-warning shadow-[0_0_0_3px_var(--color-warning-soft)]"
+                    : "bg-warning shadow-[0_0_0_3px_var(--color-warning-soft)]"
                 }`}
                 aria-hidden="true"
               />
               <span className="truncate text-[13px] font-medium">
                 {conn === "online"
                   ? `已连接 DaVinci Resolve${ping?.version ? ` ${ping.version}` : ""}`
-                  : conn === "checking"
-                    ? "正在检测达芬奇连接…"
-                    : everConnected
-                      ? "连接中断，正在重试…"
-                      : "未连接"}
+                  : "连接中断，正在重试…"}
               </span>
             </span>
             {conn === "online" && info?.ok && (
@@ -380,6 +393,13 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
           </div>
         </div>
 
+        {conn !== "online" ? (
+          <div className="ad-empty min-h-0 flex-1" role="status">
+            <PlugZap className="ad-empty-icon" aria-hidden="true" />
+            <p>和达芬奇的连接断开了</p>
+            <p className="text-[12px]">如果重启过达芬奇，请在里面重新运行一次 AudioDesk Bridge，连上后会自动恢复</p>
+          </div>
+        ) : (
         <div className="cp-body tool-scroll">
         <ComposeBlock>
           <div className="cp-pair">
@@ -406,11 +426,7 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
         </ComposeBlock>
 
         {/* ── 时间线片段 ── */}
-          {conn !== "online" ? (
-            <p className="py-10 text-center text-[12px] text-muted-foreground">
-              {everConnected ? "连接中断，正在重试…（时间线内容暂不可用）" : "正在检测达芬奇连接…"}
-            </p>
-          ) : !info || !info.ok ? (
+          {!info || !info.ok ? (
             <p className="py-10 text-center text-[12px] text-muted-foreground">{info?.error || "正在读取时间线…"}</p>
           ) : tracks.length === 0 ? (
             <div className="ad-empty h-full">
@@ -449,6 +465,7 @@ export function ResolvePage(props: { settings: Settings; onNotice: (m: string) =
             </>
           )}
         </div>
+        )}
       </section>
       <TaskResultsPanel scope="davinci" title="达芬奇任务" footer="字幕导入字幕轨 · 人声原位替换 · 音乐结构写字幕轨与标记" onRetry={retryUnavailable} onNotice={props.onNotice}>
         {(task) => <DavinciResult task={task} />}

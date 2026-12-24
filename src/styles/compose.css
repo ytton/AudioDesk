@@ -2,17 +2,16 @@
 .cp-sheet { display: flex; min-width: 0; min-height: 0; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 
 /* 页眉：模型 + 模式 */
-.cp-bar { display: flex; min-height: 50px; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.cp-bar { container-type: inline-size; display: flex; min-height: 50px; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .cp-models { display: flex; min-width: 0; flex: 1; align-items: center; gap: 2px; }
 .cp-models > * { min-width: 0; flex: 0 1 auto; }
 .cp-models .ui-field { width: auto; max-width: 100%; min-height: 32px; border-color: transparent; background: none; }
 .cp-models .ui-field:hover:not(:disabled), .cp-models .ui-field:is([data-state="open"], [aria-expanded="true"]) { background: var(--field); }
-.cp-models input.ui-field { min-width: 110px; field-sizing: content; }
-.cp-models input.ui-field[aria-expanded="true"] { min-width: 210px; }
 /* 安装状态属于具体版本，模型名旁边不再重复 */
 .cp-models > :last-child { min-width: 132px; }
 .cp-family :is(.ui-tag, span:has(> .ui-tag)) { display: none; }
-.cp-family input.ui-field[aria-expanded="false"] { padding-right: 32px; }
+/* 窄的时候先保住名字：已安装是常态，只提示未安装 */
+@container (max-width: 480px) { .cp-models span:has(> .ui-tag.is-success) { display: none; } }
 .cp-family .ui-field, .cp-family.ui-field { font-weight: 600; }
 .cp-tabs { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: 8px; background: var(--field); }
 .cp-tabs button { display: inline-flex; height: 26px; align-items: center; gap: 5px; padding: 0 11px; border: 0; border-radius: 6px; background: none; color: var(--ink-3); font-size: 12px; white-space: nowrap; }
@@ -78,7 +77,7 @@ button.cp-drop:hover { background: var(--field-hover); color: var(--ink); }
 .cp-line { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--ink-3); font-size: 12px; }
 
 .cp-lora { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 0.6fr) auto; align-items: end; gap: 14px; }
-.cp-lora > .ui-slider { height: 34px; }
+.cp-lora > :is(.ui-slider, button) { height: 34px; }
 
 /* 需要先装点什么：一句话 + 一个按钮，不用整块警告色 */
 .cp-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 14px; border-radius: 10px; background: var(--field); color: var(--ink-2); font-size: 12px; line-height: 1.6; }

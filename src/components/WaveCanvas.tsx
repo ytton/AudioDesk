@@ -103,6 +103,8 @@ export function WaveCanvas(props: {
       aria-valuemax={Math.round(duration)}
       aria-valuenow={Math.round(props.position)}
       onPointerDown={(event) => {
+        // 右键留给菜单，中键留给系统；只有左键（或触摸）拖动进度
+        if (event.button !== 0) return;
         dragging.current = true;
         event.currentTarget.setPointerCapture(event.pointerId);
         seekTo(event.clientX);

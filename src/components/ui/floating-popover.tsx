@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
  * 下拉框如果留在原地用 `absolute`，会被祖先的 `overflow: auto/hidden` 裁掉——
  * 侧栏、表单滚动区都会出现「浮层被小格子切掉」的问题。这里改成 `position: fixed`
  * 的独立节点，并跟着锚点算位置：优先向下展开，空间不够时向上，左右贴边内收。
+ * 锚点在对话框里时挂到对话框上：模态对话框会锁住外面的点击和焦点。
  */
 export function FloatingPopover(props: {
   open: boolean;
@@ -77,7 +78,7 @@ export function FloatingPopover(props: {
       if (props.anchor?.contains(target)) return;
       props.onClose();
     };
-    // 捕获阶段拦下 Esc：浮层开在对话框里时，第一下只关浮层
+    // 在 window 的捕获阶段拦下 Esc，早于对话框自己的监听：第一下只关浮层
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return;
       event.preventDefault();
@@ -86,10 +87,10 @@ export function FloatingPopover(props: {
       props.onClose();
     };
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
   }, [props.open, props.anchor, props.onClose]);
 
@@ -105,6 +106,6 @@ export function FloatingPopover(props: {
     >
       {props.children}
     </div>,
-    document.body,
+    props.anchor?.closest<HTMLElement>("[role='dialog']") ?? document.body,
   );
 }

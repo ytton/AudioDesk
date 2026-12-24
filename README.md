@@ -1,6 +1,27 @@
 # AudioDesk
 
-Windows 桌面客户端，面向 [audio.cpp](https://github.com/0xShug0/audio.cpp)。
+在本机完成配音、音色克隆、写歌、音效、转录和人声分离的 Windows 桌面软件，基于 [audio.cpp](https://github.com/0xShug0/audio.cpp)。
+
+**[下载最新版](https://github.com/ytton/AudioDesk/releases/latest)**
+
+![AudioDesk 工作台](docs/images/workspace.webp)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/speech.webp" alt="语音创作"><br><b>语音创作</b>：内置音色、克隆音色和声音设计，支持批量配音</td>
+<td width="50%"><img src="docs/images/music.webp" alt="音乐创作"><br><b>音乐创作</b>：写歌、翻唱，可挂载自己训练的 LoRA</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/lora.webp" alt="LoRA 训练"><br><b>LoRA 训练</b>：批量打标、训练、入库在一页完成</td>
+<td width="50%"><img src="docs/images/models.webp" alt="模型管理"><br><b>模型管理</b>：按需下载，或导入本地 GGUF</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/library-dark.webp" alt="作品与任务"><br><b>作品与任务</b>：全部结果可搜索、收藏和继续处理（深色模式）</td>
+<td width="50%"><img src="docs/images/player-dark.webp" alt="播放器"><br><b>播放器</b>：独立窗口，歌词跟随播放（深色模式）</td>
+</tr>
+</table>
+
+<sub>截图使用演示数据。</sub>
 
 Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音创作、音色库、音频处理、音乐创作和后台任务。引擎、模型与结果目录在设置中管理；关闭窗口默认进入托盘，Ctrl+Shift+Q 退出。
 
@@ -121,7 +142,7 @@ npm run tauri build
 
 可执行文件：`src-tauri/target/release/audiodesk.exe`
 
-安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.0_x64-setup.exe`
+安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.1_x64-setup.exe`
 
 默认数据目录：`%LOCALAPPDATA%\AudioDesk`  
 结果目录：`%USERPROFILE%\Music\AudioDesk`

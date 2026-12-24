@@ -63,6 +63,15 @@ export function previewTriggeredPrompt(style: string, trigger: string): string {
   return `${cleanTrigger}, in the style of ${cleanTrigger}. ${cleanStyle}`;
 }
 
+/** 去掉 previewTriggeredPrompt 自动加在开头的触发句；用户自己写进去的触发词不动。 */
+export function removeTriggerPrefix(style: string, trigger: string): string {
+  const cleanTrigger = trigger.trim();
+  if (!cleanTrigger) return style;
+  if (style.trim() === cleanTrigger) return "";
+  const prefix = `${cleanTrigger}, in the style of ${cleanTrigger}.`;
+  return style.trimStart().startsWith(prefix) ? style.trimStart().slice(prefix.length).trimStart() : style;
+}
+
 /** 将 .lrc / .srt 歌词清洗为适合训练标注的纯歌词文本。 */
 export function parseLrcLyrics(raw: string): string {
   const lines: string[] = [];

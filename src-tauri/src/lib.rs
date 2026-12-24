@@ -1175,11 +1175,17 @@ struct WindowStatePayload {
 #[tauri::command]
 fn save_window_state(state: State<AppState>, window: WindowStatePayload) -> CmdResult<()> {
     let mut settings = current_settings(&state);
+    // 最大化时上报的是整屏尺寸，存下来会让「还原」后的窗口仍然铺满屏幕
+    let (width, height) = if window.maximized {
+        (settings.window.width, settings.window.height)
+    } else {
+        (window.width, window.height)
+    };
     settings.window = settings::WindowState {
         x: window.x,
         y: window.y,
-        width: window.width,
-        height: window.height,
+        width,
+        height,
         maximized: window.maximized,
     };
     persist_settings(&state, settings)?;
@@ -1361,22 +1367,75 @@ fn clamp_window_position(win: &tauri::WebviewWindow, x: i32, y: i32, width: u32,
     (0, 0)
 }
 
+/// 不含任务栏的可用区域，逻辑像素：(x, y, 宽, 高)
+type WorkArea = (i32, i32, u32, u32);
+
+fn primary_work_area(win: &tauri::WebviewWindow) -> Option<WorkArea> {
+    let monitor = win.primary_monitor().ok()??;
+    let scale = monitor.scale_factor();
+    let area = monitor.work_area();
+    Some((
+        (area.position.x as f64 / scale).round() as i32,
+        (area.position.y as f64 / scale).round() as i32,
+        (area.size.width as f64 / scale).floor() as u32,
+        (area.size.height as f64 / scale).floor() as u32,
+    ))
+}
+
+/// 默认尺寸在小屏或高缩放下可能放不下，缩到可用区域内并居中；最小尺寸优先。
+fn default_window_rect(area: WorkArea) -> (i32, i32, u32, u32) {
+    let (x, y, area_width, area_height) = area;
+    let (width, height) = settings::WindowState::DEFAULT_SIZE;
+    let (min_width, min_height) = settings::WindowState::MIN_SIZE;
+    let width = width.min(area_width).max(min_width);
+    let height = height.min(area_height).max(min_height);
+    (
+        x + (area_width.saturating_sub(width) / 2) as i32,
+        y + (area_height.saturating_sub(height) / 2) as i32,
+        width,
+        height,
+    )
+}
+
+/// 无边框窗口刚创建时，系统还按带标题栏的边框换算，第一次 set_size 会高出约 29px；
+/// 之后边框已更新，按原值再设一次就准确。不纠正的话，多出的高度会被当成用户的尺寸
+/// 存下，窗口每次启动都再长高一截。
+fn set_content_size(win: &tauri::WebviewWindow, width: u32, height: u32) {
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let want = tauri::LogicalSize::new(width as f64, height as f64).to_physical::<u32>(scale);
+    let _ = win.set_size(want);
+    if win.inner_size().is_ok_and(|actual| actual != want) {
+        let _ = win.set_size(want);
+    }
+}
+
+/// 从没调过窗口：首次启动，或存着的还是旧版默认尺寸
+fn uses_default_window(window: &settings::WindowState) -> bool {
+    let size = (window.width, window.height);
+    size == settings::WindowState::PREVIOUS_DEFAULT_SIZE
+        || (size == settings::WindowState::DEFAULT_SIZE && window.x.is_none())
+}
+
 fn restore_window(app: &AppHandle, settings: &Settings) {
     if let Some(win) = app.get_webview_window("main") {
-        let width = settings.window.width.max(960);
-        let height = settings.window.height.max(672);
-        let _ = win.set_size(tauri::Size::Logical(tauri::LogicalSize {
-            width: width as f64,
-            height: height as f64,
-        }));
-        if let (Some(x), Some(y)) = (settings.window.x, settings.window.y) {
+        let mut window = settings.window.clone();
+        if uses_default_window(&window) {
+            if let Some(area) = primary_work_area(&win) {
+                let (x, y, width, height) = default_window_rect(area);
+                window = settings::WindowState { x: Some(x), y: Some(y), width, height, ..window };
+            }
+        }
+        let width = window.width.max(settings::WindowState::MIN_SIZE.0);
+        let height = window.height.max(settings::WindowState::MIN_SIZE.1);
+        set_content_size(&win, width, height);
+        if let (Some(x), Some(y)) = (window.x, window.y) {
             let (cx, cy) = clamp_window_position(&win, x, y, width, height);
             let _ = win.set_position(tauri::Position::Logical(tauri::LogicalPosition {
                 x: cx as f64,
                 y: cy as f64,
             }));
         }
-        if settings.window.maximized {
+        if window.maximized {
             let _ = win.maximize();
         }
     }
@@ -1614,7 +1673,27 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::should_hide_on_start;
+    use super::{default_window_rect, settings::WindowState, should_hide_on_start, uses_default_window};
+
+    #[test]
+    fn default_window_is_centered_and_fits_small_screens() {
+        assert_eq!(default_window_rect((0, 0, 1920, 1032)), (320, 96, 1280, 840));
+        // 1080p 屏幕 150% 缩放：高度放不下，缩到任务栏上方
+        assert_eq!(default_window_rect((0, 0, 1280, 672)), (0, 0, 1280, 672));
+        // 任务栏在左侧
+        assert_eq!(default_window_rect((48, 0, 1488, 960)).0, 48 + 104);
+        // 比最小尺寸还小的屏幕也不会算出负的偏移
+        assert_eq!(default_window_rect((0, 0, 800, 600)), (0, 0, 960, 672));
+    }
+
+    #[test]
+    fn only_untouched_windows_follow_the_new_default() {
+        let at = |x, width, height| WindowState { x, y: x, width, height, maximized: false };
+        assert!(uses_default_window(&WindowState::default()));
+        assert!(uses_default_window(&at(Some(120), 1180, 812)));
+        assert!(!uses_default_window(&at(Some(120), 1280, 840)));
+        assert!(!uses_default_window(&at(Some(120), 1500, 900)));
+    }
 
     #[test]
     fn silent_start_setting_hides_without_cli_flag() {

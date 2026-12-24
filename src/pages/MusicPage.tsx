@@ -27,7 +27,7 @@ import { packageById } from "@/lib/catalog";
 import { packageIsInstalled } from "@/lib/engineApi";
 import { modelsForOperation } from "@/lib/modelDefaults";
 import { preferredInstalledPackage } from "@/lib/modelOptions";
-import { previewTriggeredPrompt } from "@/lib/loraLabeling";
+import { previewTriggeredPrompt, removeTriggerPrefix } from "@/lib/loraLabeling";
 import { AppError, native } from "@/lib/native";
 import { notifyIfHidden, queue } from "@/lib/queue";
 import { hasTaskResult, resultActionError, resultTasks } from "@/lib/taskResults";
@@ -60,6 +60,8 @@ function lastAudioFile(paths: string[]) {
   }
   return "";
 }
+
+type LoraSlot = "arLora" | "narLora" | "lora";
 
 export function MusicPage(props: {
   settings: Settings;
@@ -131,6 +133,9 @@ export function MusicPage(props: {
   const [scoreState, setScoreState] = useState<{ status: "idle" | "loading" | "ready" | "missing" | "error"; message?: string }>({ status: "idle" });
   const [allTasks, setAllTasks] = useState<AppTask[]>(() => queue.list());
   const [loraInventory, setLoraInventory] = useState<LoraInventory>({ dir: "", items: [], pairs: [] });
+  const [loraOpen, setLoraOpen] = useState(false);
+  /** 关掉 LoRA 时记下选择，再打开时还原 */
+  const lastLora = useRef<Partial<Record<LoraSlot | "arLoraScale" | "narLoraScale" | "loraScale", string>> | null>(null);
   const scoreRequest = useRef(0);
   const draggedPaths = useRef<string[]>([]);
   const lastPlaylistSigRef = useRef<string | null>(null);
@@ -364,7 +369,7 @@ export function MusicPage(props: {
     draft.patch({ prompt: `${draft.data.prompt.trim()}${draft.data.prompt.trim() ? "，" : ""}${value}` });
   }
 
-  async function pickLoraFile(slot: "arLora" | "narLora" | "lora") {
+  async function pickLoraFile(slot: LoraSlot) {
     try {
       const picked = await native.pickFile("选择 LoRA / LoKr .safetensors 文件", LORA_FILTER);
       if (!picked) return;
@@ -374,12 +379,41 @@ export function MusicPage(props: {
     }
   }
 
+  /** 这些文件的触发词，按文件路径去库里查 */
+  function loraTriggers(paths: (string | undefined)[]) {
+    return [...new Set(loraInventory.items.filter((item) => paths.includes(item.path)).map((item) => (item.trigger || "").trim()).filter(Boolean))];
+  }
+
+  /** 去掉当前 LoRA 自动加进描述的触发句 */
+  function promptWithoutLora() {
+    return loraTriggers([draft.data.arLora, draft.data.narLora, draft.data.lora]).reduce(removeTriggerPrefix, draft.data.prompt);
+  }
+
+  function clearLora() {
+    const { arLora, arLoraScale, narLora, narLoraScale, lora, loraScale } = draft.data;
+    if (arLora || narLora || lora) lastLora.current = { arLora, arLoraScale, narLora, narLoraScale, lora, loraScale };
+    draft.patch({ arLora: "", narLora: "", lora: "", prompt: promptWithoutLora() });
+  }
+
+  function toggleLora(on: boolean) {
+    setLoraOpen(on);
+    if (!on) return clearLora();
+    const last = lastLora.current;
+    if (!last) return;
+    // 只还原当前模型用得上的槽位，YuE2 的双轨和其他模型的单个 LoRA 不通用
+    const { lora, loraScale, ...pair } = last;
+    const restored = supportsYue2Lora ? pair : { lora, loraScale };
+    const paths = supportsYue2Lora ? [pair.arLora, pair.narLora] : [lora];
+    draft.patch({ ...restored, prompt: loraTriggers(paths).reduce(previewTriggeredPrompt, draft.data.prompt) });
+  }
+
   function applyLoraPair(pair: LoraPair) {
     const yue2Family = available.find((f) => f.family === "yue2");
     const yue2Pkg = yue2Family ? preferredInstalledPackage(yue2Family, installed) : undefined;
     const trig = pair.trigger.trim();
-    // 与训练时注入的条件句保持同一格式
-    const nextPrompt = trig ? previewTriggeredPrompt(draft.data.prompt, trig) : draft.data.prompt;
+    // 与训练时注入的条件句保持同一格式；先去掉上一个 LoRA 的触发句
+    const base = promptWithoutLora();
+    const nextPrompt = trig ? previewTriggeredPrompt(base, trig) : base;
     draft.patch({
       mode: "simple",
       route: "text2music",
@@ -676,7 +710,9 @@ export function MusicPage(props: {
     return list;
   }, [loraInventory.items, draft.data.lora]);
 
-  function loraSlot(slot: "arLora" | "narLora" | "lora", scale: "arLoraScale" | "narLoraScale" | "loraScale", label: string, options: SelectOption[]) {
+  const loraOn = loraOpen || Boolean(supportsYue2Lora ? draft.data.arLora || draft.data.narLora : draft.data.lora);
+
+  function loraSlot(slot: LoraSlot, scale: "arLoraScale" | "narLoraScale" | "loraScale", label: string, options: SelectOption[]) {
     return (
       <div className="cp-lora">
         <label className="ad-field">
@@ -805,17 +841,19 @@ export function MusicPage(props: {
             <ComposeBlock
               title="LoRA"
               tools={<>
-                <button type="button" className="sd-tool" onClick={() => void refreshLoras()} title="刷新本地 LoRA 列表" aria-label="刷新本地 LoRA 列表"><RefreshCw /></button>
-                <button type="button" className="sd-tool" onClick={() => void native.openLoraDir().catch((e) => resultActionError(e, props.onNotice))} title="打开 LoRA 目录" aria-label="打开 LoRA 目录"><FolderOpen /></button>
+                {loraOn && <><button type="button" className="sd-tool" onClick={() => void refreshLoras()} title="刷新本地 LoRA 列表" aria-label="刷新本地 LoRA 列表"><RefreshCw /></button>
+                <button type="button" className="sd-tool" onClick={() => void native.openLoraDir().catch((e) => resultActionError(e, props.onNotice))} title="打开 LoRA 目录" aria-label="打开 LoRA 目录"><FolderOpen /></button></>}
                 {props.onOpenLoraPage && <button type="button" className="sd-tool" onClick={props.onOpenLoraPage}>训练与管理</button>}
+                <label className="cp-switch"><span>使用</span><Switch checked={loraOn} onCheckedChange={toggleLora} aria-label="使用 LoRA" /></label>
               </>}
             >
+              {loraOn && <>
               {supportsYue2Lora && loraInventory.pairs.length > 0 && (
                 <div className="cp-words" role="group" aria-label="一键套用双轨组合">
                   {loraInventory.pairs.map((pair) => {
                     const active = draft.data.arLora === pair.arPath && draft.data.narLora === pair.narPath;
                     return (
-                      <button key={pair.group} type="button" aria-pressed={active} onClick={() => applyLoraPair(pair)} title={`同时挂载 AR + NAR${pair.trigger ? `（触发词：${pair.trigger}）` : ""}`}>
+                      <button key={pair.group} type="button" aria-pressed={active} onClick={() => (active ? clearLora() : applyLoraPair(pair))} title={active ? "再点一次取消" : `同时挂载 AR + NAR${pair.trigger ? `（触发词：${pair.trigger}）` : ""}`}>
                         {active ? <Check aria-hidden="true" /> : <Layers aria-hidden="true" />}{pair.name}
                       </button>
                     );
@@ -826,6 +864,7 @@ export function MusicPage(props: {
                 {loraSlot("arLora", "arLoraScale", "作曲结构（AR）", arLoraOptions)}
                 {loraSlot("narLora", "narLoraScale", "唱腔音色（NAR）", narLoraOptions)}
               </> : loraSlot("lora", "loraScale", "风格 LoRA", singleLoraOptions)}
+              </>}
             </ComposeBlock>
           )}
 

@@ -385,6 +385,9 @@ input.ui-field:focus, textarea.ui-field:focus, .ui-field:is([data-state="open"],
 
 /* 下拉选项：普通下拉与可搜索下拉共用一套行样式，右侧固定给对勾留位，标签始终对齐 */
 .ui-option { position: relative; display: flex; width: 100%; min-height: 32px; align-items: center; gap: 10px; padding: 4px 32px 4px 8px; border: 0; border-radius: 6px; background: none; color: var(--ink); font-size: 13px; text-align: left; cursor: default; user-select: none; outline: none; }
+.ui-option-search { display: flex; height: 36px; flex: none; align-items: center; gap: 8px; padding: 0 12px; border-bottom: 1px solid var(--line); color: var(--ink-3); }
+.ui-option-search svg { width: 14px; height: 14px; flex: none; }
+.ui-option-search input { min-width: 0; flex: 1; border: 0; background: none; color: var(--ink); font-size: 13px; outline: none; }
 .ui-option[data-highlighted] { background: var(--muted); }
 .ui-option[data-disabled] { opacity: 0.5; pointer-events: none; }
 .ui-option[data-state="checked"] { color: var(--color-accent-foreground); font-weight: 500; }
