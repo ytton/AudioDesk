@@ -102,7 +102,7 @@ export const native = {
   startService: () => call<ServiceStatus>("start_service"),
   stopService: () => call<ServiceStatus>("stop_service"),
   restartService: () => call<ServiceStatus>("restart_service"),
-  engineJson: (req: { method: string; path: string; body?: unknown; timeoutMs?: number }) =>
+  engineJson: (req: { method: string; path: string; body?: unknown; timeoutMs?: number; audioDir?: string }) =>
     call<ProxyJson>("engine_json", { req }),
   engineBytes: (req: { method: string; path: string; body?: unknown; timeoutMs?: number }, dest: string) =>
     call<{ status: number; path: string; bytes: number; contentType: string; wallMs?: string; rtf?: string }>(

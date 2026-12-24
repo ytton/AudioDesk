@@ -12,6 +12,7 @@ import { executeAudio, executeMusic, executeScoreTranscription, executeSfx, exec
 import { MODEL_OPERATIONS, modelsForOperation, operationPackage } from "./modelDefaults";
 import { enqueueLocalLlmSetup } from "./localLlmInstall";
 import { enqueueModelDownload } from "./modelDownloads";
+import { ensureCompanionsForModel } from "./musicCompanions";
 import { SHEETSAGE2_PACKAGE_ID } from "./musicCover";
 import { AppError, native } from "./native";
 import { notifyIfHidden, queue } from "./queue";
@@ -946,6 +947,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         };
         const status = await native.serviceStatus().catch(() => fallbackStatus);
         const task = enqueueModelDownload(pkg, settings, status, { resume: args.resume === true });
+        void ensureCompanionsForModel(pkg, settings).catch(() => undefined);
         return {
           ok: true,
           value: {

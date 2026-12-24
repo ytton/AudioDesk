@@ -1,10 +1,10 @@
 import { ensureMonoWav, withSampleRateRetry } from "./audioPrep";
 import { families, familyById, packageById } from "./catalog";
-import { ensureEngineReady, ensureLoaded, enginePost, packageIsInstalled, winToPosix, withEngineSession } from "./engineApi";
+import { ensureEngineReady, ensureLoaded, engineAudioDir, enginePost, engineRun, packageIsInstalled, winToPosix, withEngineSession } from "./engineApi";
 import { AppError, isCancelled, native } from "./native";
 import { acceptsSpeechReference, audioTask, requestOptions } from "./modelOptions";
 import { createPending, persistOutputs, taskFromSave, type OutputFile } from "./results";
-import { buildGenericRunBody, parseGenericRun } from "./runProtocol";
+import { buildGenericRunBody, parseGenericRun, trackFile } from "./runProtocol";
 import { extractAbcScore, SHEETSAGE2_PACKAGE_ID, yue2StylePrompt, YUE2_DEFAULT_GGUF, YUE2_VAE_PACKAGE_ID } from "./musicCover";
 import {
   estimateLyricsTimeline,
@@ -14,6 +14,7 @@ import {
   syncMusicLyricsWithinSession,
   translateLyricsToChinese,
 } from "./musicLyricsSync";
+import { ensureMusicCompanions, waitForMusicCompanions } from "./musicCompanions";
 import { queue } from "./queue";
 import { matchCueToVoiceTake, planSpeechSegments } from "./speechCues";
 import { resolveVoiceTake } from "./voiceCard";
@@ -318,7 +319,12 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
         ? "阶段 2/2：已完成 Vocal→Ins 移轨，正在渲染纯音乐音频…"
         : "正在生成音乐…",
   });
-  const json = await enginePost("/v1/tasks/run", body, 900_000);
+  pendingDir ??= await createPending(task.id);
+  // 生成期间就把歌词识别要用的模型下好；装不上不影响出歌
+  if (!instrumental && !(isYue2 && stopAfter === "abc")) {
+    void ensureMusicCompanions(settings).catch((err) => console.warn("自动安装配套模型失败", err));
+  }
+  const json = await engineRun(body, pendingDir, 900_000);
 
   // 仅规划 ABC 乐谱模式（stop_after="abc"）：保存 score.abc 并直接返回乐谱文本，供后续人工/Agent 审谱与改谱
   if (isYue2 && stopAfter === "abc") {
@@ -360,7 +366,7 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
     );
   }
   const returnedAbc = isYue2 ? extractAbcScore(json) : "";
-  const files: OutputFile[] = parsed.tracks.map((t) => ({ name: t.name, base64: t.base64 }));
+  const files: OutputFile[] = parsed.tracks.map(trackFile);
   if (yue2Cover && activeScore) {
     files.push({ name: "cover-score.abc", text: activeScore });
   } else if (returnedAbc || activeScore) {
@@ -369,7 +375,7 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
   if (rawPlannedScore && rawPlannedScore !== activeScore) {
     files.push({ name: "planned-score.abc", text: rawPlannedScore });
   }
-  files.push({ name: "result.json", text: JSON.stringify(json, null, 2) });
+  files.push({ name: "result.json", text: JSON.stringify(parsed.json, null, 2) });
   const saved = await persistOutputs({
     resultsDir: settings.paths.resultsDir,
     taskId: task.id,
@@ -381,7 +387,7 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
       family: family.family,
       precision: pkg.precision,
       coverTranscriber: coverScore ? SHEETSAGE2_PACKAGE_ID : undefined,
-      result: json,
+      result: parsed.json,
     }),
   });
 
@@ -399,7 +405,8 @@ async function executeMusicJob(task: AppTask, signal: { cancelled: () => boolean
 
       // 阶段 2：优先用 MOSS-Transcribe-Diarize 提取整曲歌词时间线（加载前释放音乐模型显存防止显存不足）
       try {
-        queue.update(task.id, { textResult: "音乐已生成，正在用 MOSS 识别歌词时间线…" });
+        await waitForMusicCompanions(latestSettings, signal, (message) => queue.update(task.id, { textResult: message }));
+        queue.update(task.id, { textResult: "音乐已生成，正在识别歌词时间线…" });
         lyricSync = await syncMusicLyricsWithinSession({
           audioPath: saved.audioPath,
           rawLyrics: lyrics,
@@ -527,27 +534,29 @@ async function executeSfxJob(task: AppTask, signal: { cancelled: () => boolean }
   });
 
   queue.update(task.id, { textResult: "正在生成音效…" });
-  const json = await enginePost("/v1/tasks/run", body, 900_000);
+  const pendingDir = await createPending(task.id);
+  const json = await engineRun(body, pendingDir, 900_000);
   const parsed = parseGenericRun(json, "sfx.wav");
   if (!parsed.tracks.length) {
     throwOp("protocol", "音效接口没有返回可保存的音频。", "executeSfx");
   }
   const files: OutputFile[] = [
-    ...parsed.tracks.map((t) => ({ name: t.name, base64: t.base64 })),
-    { name: "result.json", text: JSON.stringify(json, null, 2) },
+    ...parsed.tracks.map(trackFile),
+    { name: "result.json", text: JSON.stringify(parsed.json, null, 2) },
   ];
   const saved = await persistOutputs({
     resultsDir: settings.paths.resultsDir,
     taskId: task.id,
     files,
     primaryAudio: parsed.tracks[0]?.name,
+    pendingDir,
     manifest: manifestBase(task, settings, {
       model: pkg.id,
       family: family.family,
       precision: pkg.precision,
       videoFile: videoFile || undefined,
       sourceAudio: sourceAudio || undefined,
-      result: json,
+      result: parsed.json,
     }),
   });
   return taskFromSave(saved, { status: "completed", textResult: undefined });
@@ -690,6 +699,7 @@ async function executeSpeechJob(
         const json = await enginePost("/v1/tasks/run", buildGenericRunBody({ model: pkg.id, text: segment.text, options }), 600_000);
         const audio = parseGenericRun(json).tracks[0];
         if (!audio) throwOp("protocol", "声音设计没有返回有效音频", "executeSpeech");
+        if (!audio.base64) throwOp("protocol", "声音设计没有返回有效音频", "executeSpeech");
         await native.writeBytes(segment.path, audio.base64);
       } else {
         lastFile = await native.engineBytes({ method: "POST", path: "/v1/audio/speech", body, timeoutMs: 600_000 }, segment.path);
@@ -827,28 +837,31 @@ async function executeAudioJob(
             })()
           : undefined,
     });
-  // 分离模型对输入采样率有硬要求（见 withSampleRateRetry），其余任务保持原样透传
+  const pendingDir = await createPending(task.id);
+  const workDir = engineAudioDir(pendingDir);
+  // 分离模型对输入采样率有硬要求（见 withSampleRateRetry），其余任务保持原样透传。
+  // 转码出的中间文件放工作子目录，不混进结果目录。
+  if (tool === "separate") await native.ensureDir(workDir);
   const json =
     tool === "separate"
-      ? await withSampleRateRetry(file, await createPending(task.id), file, (audio) =>
-          enginePost("/v1/tasks/run", makeBody(audio), 600_000),
-        )
-      : await enginePost("/v1/tasks/run", makeBody(file), 600_000);
+      ? await withSampleRateRetry(file, workDir, file, (audio) => engineRun(makeBody(audio), pendingDir, 600_000))
+      : await engineRun(makeBody(file), pendingDir, 600_000);
   const parsed = parseGenericRun(json, `${tool}.wav`);
   if (["vc", "separate", "enhance"].includes(tool) && !parsed.tracks.length) {
     throwOp("protocol", "引擎没有返回可保存的音频，请检查任务参数与引擎日志后重试。", "executeAudio");
   }
-  const files: OutputFile[] = [{ name: "result.json", text: JSON.stringify(json, null, 2) }];
-  for (const track of parsed.tracks) files.push({ name: track.name, base64: track.base64 });
+  const files: OutputFile[] = [{ name: "result.json", text: JSON.stringify(parsed.json, null, 2) }];
+  for (const track of parsed.tracks) files.push(trackFile(track));
   if (tool === "enhance") files.push({ name: "source.wav", srcPath: file });
   const saved = await persistOutputs({
     resultsDir: settings.paths.resultsDir,
     taskId: task.id,
     files,
     primaryAudio: parsed.tracks[0]?.name,
-    manifest: manifestBase(task, settings, { model: pkg.id, family: family.family, precision: pkg.precision, input: file, result: json }),
+    pendingDir,
+    manifest: manifestBase(task, settings, { model: pkg.id, family: family.family, precision: pkg.precision, input: file, result: parsed.json }),
   });
-  return taskFromSave(saved, { textResult: parsed.text || (parsed.tracks.length ? `已保存 ${parsed.tracks.length} 条音轨` : JSON.stringify(json).slice(0, 500)) });
+  return taskFromSave(saved, { textResult: parsed.text || (parsed.tracks.length ? `已保存 ${parsed.tracks.length} 条音轨` : JSON.stringify(parsed.json).slice(0, 500)) });
 }
 
 export function replayKind(task: AppTask): "speech" | "audio" | "music" | "sfx" | "download" | null {

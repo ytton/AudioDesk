@@ -10,6 +10,10 @@ pub struct ProxyRequest {
     pub path: String,
     pub body: Option<serde_json::Value>,
     pub timeout_ms: Option<u64>,
+    /// 返回里的音频直接写进这个目录，JSON 里只留路径。
+    /// 整首歌的分离结果有一两百 MB，经 WebView 传给页面会把消息通道撑断。
+    #[serde(default)]
+    pub audio_dir: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -46,6 +50,44 @@ fn map_reqwest(err: reqwest::Error, operation: &str) -> CommandError {
     }
 }
 
+/// 把结果里的 Base64 WAV 落盘，原位置换成 `{"file": 路径}`；不是 WAV 的内容原样保留。
+fn offload_audio(json: &mut serde_json::Value, dir: &str) -> CmdResult<()> {
+    use base64::Engine;
+    let mut index = 0usize;
+    let mut store = |slot: &mut serde_json::Value| -> CmdResult<()> {
+        let Some(text) = slot.as_str().filter(|s| s.starts_with("UklGR")) else {
+            return Ok(());
+        };
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(text)
+            .map_err(|e| CommandError::operational("protocol", format!("引擎返回的音频无法解码：{e}"), "engine_json"))?;
+        let path = std::path::Path::new(dir).join(format!("engine-{index}.wav")).display().to_string();
+        index += 1;
+        files::save_bytes(&path, &bytes)?;
+        *slot = serde_json::json!({ "file": path });
+        Ok(())
+    };
+    if let Some(slot) = json.get_mut("audio") {
+        store(slot)?;
+    }
+    for key in ["named_audio_outputs", "namedAudioOutputs"] {
+        match json.get_mut(key) {
+            Some(serde_json::Value::Array(items)) => {
+                for slot in items.iter_mut().filter_map(|item| item.get_mut("audio")) {
+                    store(slot)?;
+                }
+            }
+            Some(serde_json::Value::Object(items)) => {
+                for slot in items.values_mut() {
+                    store(slot)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub async fn json_call(host: &str, port: u16, req: ProxyRequest) -> CmdResult<ProxyJson> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_millis(req.timeout_ms.unwrap_or(300_000)))
@@ -76,8 +118,18 @@ pub async fn json_call(host: &str, port: u16, req: ProxyRequest) -> CmdResult<Pr
         .bytes()
         .await
         .map_err(|e| map_reqwest(e, "engine_json"))?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
-    let json = serde_json::from_str::<serde_json::Value>(&text).ok();
+    let mut json = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
+    let text = if json.is_none() || status >= 400 { String::from_utf8_lossy(&bytes).into_owned() } else { String::new() };
+    drop(bytes);
+    if status < 400 {
+        if let (Some(mut value), Some(dir)) = (json.take_if(|_| req.audio_dir.is_some()), req.audio_dir.clone()) {
+            json = Some(
+                tokio::task::spawn_blocking(move || offload_audio(&mut value, &dir).map(|_| value))
+                    .await
+                    .map_err(|e| CommandError::fault("join", e.to_string(), "engine_json"))??,
+            );
+        }
+    }
     if status >= 400 {
         let message = json
             .as_ref()
@@ -646,5 +698,32 @@ mod download_tests {
         assert_eq!(std::fs::read(&dest).unwrap(), b"mirror");
         mirror_task.await.unwrap();
         origin_task.await.unwrap();
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn offload_audio_writes_every_track_and_keeps_other_fields() {
+        let dir = tempfile::tempdir().unwrap();
+        let wav = base64::engine::general_purpose::STANDARD.encode(b"RIFF....WAVEfmt ");
+        let mut json = serde_json::json!({
+            "text": "ok",
+            "audio": wav,
+            "named_audio_outputs": [
+                { "id": "vocals", "audio": wav, "sample_rate": 44100 },
+                { "id": "score", "audio": "not a wav" },
+            ],
+        });
+        offload_audio(&mut json, &dir.path().display().to_string()).unwrap();
+        let main = json["audio"]["file"].as_str().unwrap();
+        let vocals = json["named_audio_outputs"][0]["audio"]["file"].as_str().unwrap();
+        assert_ne!(main, vocals);
+        assert_eq!(std::fs::read(vocals).unwrap(), b"RIFF....WAVEfmt ");
+        assert_eq!(json["text"], "ok");
+        assert_eq!(json["named_audio_outputs"][0]["sample_rate"], 44100);
+        assert_eq!(json["named_audio_outputs"][1]["audio"], "not a wav");
     }
 }

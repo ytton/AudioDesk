@@ -28,6 +28,7 @@ import LOGOS_RAW from "@/data/model-logos.json";
 
 const LOGOS = LOGOS_RAW as Record<string, string>;
 import { enqueueModelDownload, isActiveModelDownload, modelDownloadKey } from "@/lib/modelDownloads";
+import { companionNotice, ensureCompanionsForModel } from "@/lib/musicCompanions";
 import { openContextMenu } from "@/lib/contextMenu";
 import { copyText, reportError } from "@/lib/fileActions";
 import { native } from "@/lib/native";
@@ -124,6 +125,9 @@ export function ModelsPage(props: {
 
   function install(pkg: ModelPackage, resume = false) {
     enqueueModelDownload(pkg, props.settings, props.status, { resume });
+    void ensureCompanionsForModel(pkg, props.settings)
+      .then(packages => { if (packages.length) props.onNotice(companionNotice(packages)); })
+      .catch(() => undefined);
   }
 
   function openImport(pkg?: ModelPackage) {

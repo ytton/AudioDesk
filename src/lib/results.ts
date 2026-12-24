@@ -1,4 +1,5 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { engineAudioDir } from "./engineApi";
 import { AppError, native } from "./native";
 import type { AppTask } from "./types";
 
@@ -97,6 +98,11 @@ export async function persistOutputs(opts: {
   const pendingDir = opts.pendingDir ?? await createPending(opts.taskId);
   try {
     await writePendingFiles(pendingDir, opts.files);
+    // 音频已经复制成正式文件名，引擎写的那份和转码中间文件可以清掉
+    const workDir = engineAudioDir(pendingDir);
+    if (opts.files.some((file) => file.srcPath?.startsWith(`${workDir}\\`))) {
+      await native.removePath(workDir).catch(() => undefined);
+    }
     await native.writeText(`${pendingDir}\\recovery.json`, JSON.stringify({ manifest: opts.manifest, primaryAudio: opts.primaryAudio ?? null }));
     return await commitOutputs(opts.resultsDir, opts.taskId, pendingDir, opts.manifest, opts.primaryAudio);
   } catch (err) {

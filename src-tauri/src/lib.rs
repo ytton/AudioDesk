@@ -246,6 +246,7 @@ async fn sync_models_root(host: &str, port: u16, path: &str) -> CmdResult<serde_
             path: "/v1/ui/models-root".into(),
             body: Some(serde_json::json!({ "path": path })),
             timeout_ms: Some(10_000),
+            audio_dir: None,
         },
     )
     .await?;
@@ -257,6 +258,7 @@ async fn sync_models_root(host: &str, port: u16, path: &str) -> CmdResult<serde_
             path: "/v1/ui/models-root".into(),
             body: None,
             timeout_ms: Some(10_000),
+            audio_dir: None,
         },
     )
     .await?;

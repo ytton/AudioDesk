@@ -1,7 +1,8 @@
 import { ensureMonoWav, withSampleRateRetry } from "./audioPrep";
 import { packageById } from "./catalog";
-import { ensureEngineReady, ensureLoaded, enginePost, packageIsInstalled, winToPosix, withEngineSession } from "./engineApi";
+import { engineRun, ensureEngineReady, ensureLoaded, packageIsInstalled, winToPosix, withEngineSession } from "./engineApi";
 import { modelsForOperation, orderedModelPackages } from "./modelDefaults";
+import { audioTask } from "./modelOptions";
 import { AppError, native } from "./native";
 import { referenceTranscriptionModel } from "./referenceTranscription";
 import { createPending } from "./results";
@@ -12,6 +13,8 @@ import type { ModelFamily, ModelPackage, MusicStyleAnalysis, Settings } from "./
 export const MUSIC_STYLE_PACKAGE_ID = "moss_music_style_q4";
 export const RECOMMENDED_ASR_PACKAGE_ID = "qwen3_asr_1_7b_q8_0";
 export const RECOMMENDED_VOCAL_SEP_PACKAGE_ID = "bs_roformer_q8_0";
+/** 识别歌词只求人声够清楚：HTDemucs 比 RoFormer 快三倍多、体积只有三分之一，识别准确率够用。 */
+export const LYRIC_VOCAL_SEP_PACKAGE_ID = "htdemucs_q8_0";
 
 export interface LabelingModelsStatus {
   style: { packageId: string; name: string; installed: boolean };
@@ -370,18 +373,21 @@ export async function recognizeMusicLyrics(file: string, settings: Settings): Pr
   return (await recognizeMusicLyricsDetailed(file, settings)).lyrics;
 }
 
-async function resolveVocalSeparationModel(
+export type VocalSeparationModel = { family: ModelFamily; pkg: ModelPackage; installed: boolean };
+
+export async function resolveVocalSeparationModel(
   settings: Settings,
-): Promise<{ family: ModelFamily; pkg: ModelPackage; installed: boolean } | null> {
+  recommendedId = RECOMMENDED_VOCAL_SEP_PACKAGE_ID,
+): Promise<VocalSeparationModel | null> {
   const available = modelsForOperation("separate");
-  const preferredId = settings.modelDefaults?.separate || RECOMMENDED_VOCAL_SEP_PACKAGE_ID;
+  const preferredId = settings.modelDefaults?.separate || recommendedId;
   const ordered = orderedModelPackages(available, preferredId);
   for (const hit of ordered) {
     if (await packageIsInstalled(settings.paths.modelsRoot, hit.pkg)) {
       return { ...hit, installed: true };
     }
   }
-  const fallback = packageById(RECOMMENDED_VOCAL_SEP_PACKAGE_ID) ?? ordered[0];
+  const fallback = packageById(recommendedId) ?? ordered[0];
   return fallback ? { ...fallback, installed: false } : null;
 }
 
@@ -429,6 +435,26 @@ export async function checkLabelingModelsStatus(settings: Settings): Promise<Lab
   };
 }
 
+/** 分离出人声并存到 pending 目录，返回文件路径。调用方负责引擎会话。 */
+export async function separateVocals(
+  file: string,
+  pending: string,
+  sep: VocalSeparationModel,
+  settings: Settings,
+): Promise<string> {
+  await ensureLoaded(sep.family, sep.pkg, settings.paths.modelsRoot, audioTask(sep.family, "separate"));
+  const json = await withSampleRateRetry(file, pending, file, (audioPath) =>
+    engineRun(buildGenericRunBody({ model: sep.pkg.id, audio: winToPosix(audioPath) }), pending, 600_000),
+  );
+  const { tracks } = parseGenericRun(json, "vocals.wav");
+  const vocals = tracks.find((t) => /vocal/i.test(t.name)) ?? tracks[0];
+  if (vocals?.path) return vocals.path;
+  if (!vocals?.base64) throw operationError("empty", "人声分离未返回有效人声音轨");
+  const dest = `${pending}\\vocals.wav`;
+  await native.writeBytes(dest, vocals.base64);
+  return dest;
+}
+
 /** 先提取纯人声音轨再做歌词识别，显著提升重编曲/摇滚/电音曲目的歌词准确率。 */
 export async function recognizeMusicLyricsWithSeparation(
   file: string,
@@ -448,23 +474,7 @@ export async function recognizeMusicLyricsWithSeparation(
   try {
     const vocalWav = await withEngineSession(async () => {
       await ensureEngineReady();
-      await ensureLoaded(sep.family, sep.pkg, settings.paths.modelsRoot, "separate");
-      const json = await withSampleRateRetry(file, pending, file, (audioPath) =>
-        enginePost(
-          "/v1/tasks/run",
-          buildGenericRunBody({ model: sep.pkg.id, audio: winToPosix(audioPath) }),
-          600_000,
-        ),
-      );
-      const parsed = parseGenericRun(json, "vocals.wav");
-      const vocalTrack =
-        parsed.tracks.find((t) => /vocal/i.test(t.name)) ?? parsed.tracks[0];
-      if (!vocalTrack?.base64) {
-        throw operationError("empty", "人声分离未返回有效人声音轨");
-      }
-      const dest = `${pending}\\vocals.wav`;
-      await native.writeBytes(dest, vocalTrack.base64);
-      return dest;
+      return separateVocals(file, pending, sep, settings);
     });
     return await recognizeMusicLyricsDetailed(vocalWav, settings);
   } finally {

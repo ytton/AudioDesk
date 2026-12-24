@@ -14,6 +14,19 @@ export async function enginePost<T = unknown>(path: string, body?: unknown, time
   return res.json as T;
 }
 
+/**
+ * 跑一次通用任务，音频由后端写进 `${pending}\\engine`，页面只拿到路径。
+ * 整首歌的 Base64 音频动辄上百 MB，不要再走 enginePost 传给页面。
+ */
+export async function engineRun<T = unknown>(body: unknown, pending: string, timeoutMs?: number): Promise<T> {
+  const res = await native.engineJson({ method: "POST", path: "/v1/tasks/run", body, timeoutMs, audioDir: engineAudioDir(pending) });
+  return res.json as T;
+}
+
+export function engineAudioDir(pending: string) {
+  return `${pending}\\engine`;
+}
+
 export async function health() {
   return engineGet<{ status?: string; models?: number; backend?: string; ui_management?: boolean }>("/health");
 }

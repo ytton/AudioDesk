@@ -11,6 +11,7 @@ import { SendToMenu } from "@/components/SendToMenu";
 import { TaskResultsPanel } from "@/components/TaskResultsPanel";
 import { WaveformPlayer } from "@/components/WaveformPlayer";
 import { sectionLabel } from "@/lib/musicPlayerView";
+import { companionNotice, ensureMusicCompanions } from "@/lib/musicCompanions";
 import { ComposeBlock, ComposeTabs, ComposeText, ComposeTitle, ModelBar, MoreParams, ParamField } from "@/components/Compose";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -656,6 +657,11 @@ export function MusicPage(props: {
       }),
     );
     props.onNotice("音乐任务已进入队列。");
+    if (!draft.data.instrumental) {
+      void ensureMusicCompanions(props.settings)
+        .then(packages => { if (packages.length) props.onNotice(companionNotice(packages)); })
+        .catch(() => undefined);
+    }
   }
 
   const has = (name: string) => family?.options.request.some(param => param.name === name);

@@ -23,6 +23,7 @@ import { AUDIO_TOOLS, kindMeta } from "@/lib/kinds";
 import { isPlayableWork, workTitle, workTracks } from "@/lib/library";
 import { useMcpBridge } from "@/lib/mcpBridge";
 import { enqueueModelDownload } from "@/lib/modelDownloads";
+import { ensureCompanionsForModel } from "@/lib/musicCompanions";
 import { AppError, isCancelled, isFault, native, onEvent } from "@/lib/native";
 import { NAV_ITEMS, navItem, normalizePage, pageForDigit, SETTINGS_ITEM, shortcutOf } from "@/lib/nav";
 import { appUpdate, listenUpdateProgress, startAutoCheck } from "@/lib/appUpdate";
@@ -925,6 +926,7 @@ export default function App() {
               if (!missingModel) return;
               try {
                 enqueueModelDownload(missingModel.pkg, settings, status);
+                void ensureCompanionsForModel(missingModel.pkg, settings).catch(() => undefined);
                 setModelFocus(missingModel.pkg.id);
                 setMissingModelId("");
                 

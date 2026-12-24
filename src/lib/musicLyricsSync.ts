@@ -4,7 +4,7 @@ import { ensureEngineReady, ensureLoaded, enginePost, packageIsInstalled, unload
 import { chatComplete, resolveEffectiveAi, type ChatMessage } from "./llm";
 import { loadMonoSamples } from "./mediaAudio";
 import { modelsForOperation } from "./modelDefaults";
-import { formatRecognizedLyrics, transcriptionText } from "./musicAnalysis";
+import { formatRecognizedLyrics, LYRIC_VOCAL_SEP_PACKAGE_ID, resolveVocalSeparationModel, separateVocals, transcriptionText } from "./musicAnalysis";
 import { parseScoreSections } from "./musicLyricsMatch";
 import { AppError, isCancelled, native } from "./native";
 import { bytesToBase64, encodePcm16Wav } from "./record";
@@ -1485,6 +1485,29 @@ export function syncMusicLyricsWithModel(opts: SyncMusicLyricsOptions): Promise<
   return withEngineSession(() => syncMusicLyricsWithinSession(opts));
 }
 
+/** 在 [fromSec, toSec] 里找最安静的 0.4 秒，从那里切开不会切断正在唱的字。 */
+export function quietestSplitSec(samples: Float32Array, rate: number, fromSec: number, toSec: number): number {
+  const windowSec = 0.4;
+  const size = Math.max(1, Math.round(rate * windowSec));
+  const step = Math.max(1, Math.round(size / 4));
+  const first = Math.max(0, Math.floor(fromSec * rate));
+  const last = Math.min(samples.length, Math.ceil(toSec * rate)) - size;
+  let best = (fromSec + toSec) / 2;
+  let bestEnergy = Infinity;
+  for (let at = first; at <= last; at += step) {
+    let energy = 0;
+    for (let i = at; i < at + size; i += 1) energy += samples[i] * samples[i];
+    if (energy < bestEnergy) {
+      bestEnergy = energy;
+      best = (at + size / 2) / rate;
+    }
+  }
+  return best;
+}
+
+/** 整段识别为空时，长于这个长度就从中间切开重试：MOSS 听长音频有时一开口就结束，切短后正常。 */
+const RETRY_EMPTY_SEC = 60;
+
 /**
  * 在已有 `withEngineSession` 会话内执行歌词时间线识别（避免嵌套互斥锁死锁），
  * 供 `executeMusicJob` 生成完音频后直接串联 MOSS 识别使用。
@@ -1510,34 +1533,59 @@ export async function syncMusicLyricsWithinSession(opts: SyncMusicLyricsOptions)
   if (signal?.cancelled()) throw cancelledLyricError();
   const pending = await createPending(`music-lyric-sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   try {
-    onStage?.("正在准备音频…");
-    let decoded: { samples: Float32Array; sampleRate: number };
-    let wav16: string;
-    try {
-      decoded = await loadMonoSamples(audioPath, 16000, signal);
-      if (signal?.cancelled()) throw cancelledLyricError();
-      if (!decoded.samples.length) {
-        throw new AppError({
-          category: "operational",
-          code: "input",
-          message: "源文件中没有有效声音",
-          operation: "syncMusicLyrics",
-        });
-      }
-      wav16 = `${pending}\\source_16k.wav`;
-      await native.writeBytes(wav16, bytesToBase64(encodePcm16Wav(decoded.samples, decoded.sampleRate || 16000)));
-    } catch (err) {
-      if (isCancelled(err)) throw err;
-      wav16 = await ensureMonoWav(audioPath, pending, 16000);
-      decoded = await loadMonoSamples(wav16, 16000, signal);
-    }
-    if (signal?.cancelled()) throw cancelledLyricError();
-
-    const modelLabel = choice.pkg.display_name || choice.family.display_name;
     if (unloadBeforeLoad) {
       await unloadAll().catch(() => undefined);
     }
+    // 伴奏会干扰识别，整首歌直接听经常什么都识别不出来：装了分离模型就先提取人声
+    let vocalsPath = "";
+    const separator = await resolveVocalSeparationModel(settings, LYRIC_VOCAL_SEP_PACKAGE_ID).catch(() => null);
+    if (separator?.installed) {
+      onStage?.("正在分离人声…");
+      try {
+        vocalsPath = await separateVocals(audioPath, pending, separator, settings);
+      } catch (err) {
+        if (isCancelled(err)) throw err;
+        console.warn("分离人声失败，改用原曲识别歌词", err);
+      }
+      await unloadAll().catch(() => undefined);
+      if (signal?.cancelled()) throw cancelledLyricError();
+    }
+    onStage?.("正在准备音频…");
+    let decoded: { samples: Float32Array; sampleRate: number } = { samples: new Float32Array(), sampleRate: 16000 };
+    let wav16 = "";
+    const useSource = async (sourcePath: string) => {
+      try {
+        decoded = await loadMonoSamples(sourcePath, 16000, signal);
+        if (signal?.cancelled()) throw cancelledLyricError();
+        if (!decoded.samples.length) {
+          throw new AppError({
+            category: "operational",
+            code: "input",
+            message: "源文件中没有有效声音",
+            operation: "syncMusicLyrics",
+          });
+        }
+        wav16 = `${pending}\\source_16k.wav`;
+        await native.writeBytes(wav16, bytesToBase64(encodePcm16Wav(decoded.samples, decoded.sampleRate || 16000)));
+      } catch (err) {
+        if (isCancelled(err)) throw err;
+        wav16 = await ensureMonoWav(sourcePath, pending, 16000);
+        decoded = await loadMonoSamples(wav16, 16000, signal);
+      }
+    };
+    if (vocalsPath) {
+      try {
+        await useSource(vocalsPath);
+      } catch (err) {
+        if (isCancelled(err)) throw err;
+        console.warn("分离出的人声无法读取，改用原曲识别歌词", err);
+        vocalsPath = "";
+      }
+    }
+    if (!vocalsPath) await useSource(audioPath);
     if (signal?.cancelled()) throw cancelledLyricError();
+
+    const modelLabel = choice.pkg.display_name || choice.family.display_name;
 
     // 强制对齐分支
     if (choice.kind === "aligner" && hasKnownLyrics) {
@@ -1583,6 +1631,11 @@ export async function syncMusicLyricsWithinSession(opts: SyncMusicLyricsOptions)
       ? "Transcribe only the sung lyrics from this music. Preserve line breaks. Do not describe the music."
       : undefined;
 
+    const splitAt = (startSec: number, endSec: number) => {
+      const middle = (startSec + endSec) / 2;
+      const reach = Math.min(10, (endSec - startSec) / 6);
+      return quietestSplitSec(decoded.samples, rate, middle - reach, middle + reach);
+    };
     const transcribeSlice = async (
       startSec: number,
       endSec: number,
@@ -1613,14 +1666,21 @@ export async function syncMusicLyricsWithinSession(opts: SyncMusicLyricsOptions)
           }));
         }
         const plain = stripSpeakerPrefix(transcriptionText(res));
-        if (!plain) return [];
+        if (!plain) {
+          if (spanDur <= RETRY_EMPTY_SEC) return [];
+          const mid = splitAt(startSec, endSec);
+          return [
+            ...(await transcribeSlice(startSec, mid, undefined, depth + 1)),
+            ...(await transcribeSlice(mid, endSec, undefined, depth + 1)),
+          ];
+        }
         return [{ text: plain, start: startSec, end: endSec }];
       } catch (err) {
         if (isCancelled(err)) throw err;
         const msg = err instanceof Error ? err.message : String(err);
         const retryable = /max_tokens|EOS|context/i.test(msg);
         if (!retryable || depth >= 2 || spanDur <= 15) throw err;
-        const mid = (startSec + endSec) / 2;
+        const mid = splitAt(startSec, endSec);
         return [
           ...(await transcribeSlice(startSec, mid, undefined, depth + 1)),
           ...(await transcribeSlice(mid, endSec, undefined, depth + 1)),
@@ -1629,28 +1689,41 @@ export async function syncMusicLyricsWithinSession(opts: SyncMusicLyricsOptions)
     };
 
     const collected: TimedTextSpan[] = [];
-    if (choice.kind === "moss" && totalSec <= 360) {
-      // MOSS-Transcribe-Diarize 支持整首歌曲一次完整转写并自带精准时间线，避免切块打断乐句
-      onStage?.(`正在用 ${choice.family.display_name} 提取整曲时间线…`);
-      collected.push(...(await transcribeSlice(0, totalSec, wav16)));
-    } else {
-      // 其他短窗模型按窗口分块；纯文本 ASR 用更细窗口减少时间粒度误差
-      const windowSec = choice.kind === "moss" ? 240 : choice.kind === "timeline_asr" ? 45 : 22;
-      const totalChunks = Math.max(1, Math.ceil(totalSec / windowSec));
-      for (let idx = 0; idx < totalChunks; idx += 1) {
-        if (signal?.cancelled()) throw cancelledLyricError();
-        const start = idx * windowSec;
-        const end = Math.min(totalSec, start + windowSec);
-        onStage?.(`正在用 ${choice.family.display_name} 提取时间线（${idx + 1}/${totalChunks}）…`);
-        try {
-          collected.push(...(await transcribeSlice(start, end)));
-        } catch (err) {
-          if (isCancelled(err)) throw err;
+    let chunkError: unknown;
+    const collect = async () => {
+      if (choice.kind === "moss" && totalSec <= 360) {
+        // MOSS-Transcribe-Diarize 支持整首歌曲一次完整转写并自带精准时间线，避免切块打断乐句
+        onStage?.(`正在用 ${choice.family.display_name} 提取整曲时间线…`);
+        collected.push(...(await transcribeSlice(0, totalSec, wav16)));
+      } else {
+        // 其他短窗模型按窗口分块；纯文本 ASR 用更细窗口减少时间粒度误差
+        const windowSec = choice.kind === "moss" ? 240 : choice.kind === "timeline_asr" ? 45 : 22;
+        const totalChunks = Math.max(1, Math.ceil(totalSec / windowSec));
+        for (let idx = 0; idx < totalChunks; idx += 1) {
+          if (signal?.cancelled()) throw cancelledLyricError();
+          const start = idx * windowSec;
+          const end = Math.min(totalSec, start + windowSec);
+          onStage?.(`正在用 ${choice.family.display_name} 提取时间线（${idx + 1}/${totalChunks}）…`);
+          try {
+            collected.push(...(await transcribeSlice(start, end)));
+          } catch (err) {
+            if (isCancelled(err)) throw err;
+            chunkError ??= err;
+          }
         }
       }
+    };
+    await collect();
+    if (!collected.length && vocalsPath) {
+      // 分离偶尔会把人声一起去掉，再听一遍原曲
+      onStage?.("人声轨没有识别到歌词，正在改听原曲…");
+      await useSource(audioPath);
+      await collect();
     }
 
     if (!collected.length) {
+      // 每一段都是报错而不是没听到人声时，把真正的原因告诉用户
+      if (chunkError) throw chunkError;
       throw new AppError({
         category: "operational",
         code: "empty",

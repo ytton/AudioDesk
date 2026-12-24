@@ -34,6 +34,7 @@ const state = vi.hoisted(() => {
   return {
     files: new Map<string, string>(),
     requests: [] as Record<string, unknown>[],
+    separations: [] as Record<string, unknown>[],
     failSegment: -1,
     fault: false,
     commitFail: false,
@@ -52,7 +53,7 @@ const state = vi.hoisted(() => {
   };
 });
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
-vi.mock("./queue", () => ({ queue: { update: vi.fn() } }));
+vi.mock("./queue", () => ({ queue: { update: vi.fn(), list: () => [] } }));
 vi.mock("./engineApi", async original => ({
   ...await original<typeof import("./engineApi")>(),
   packageIsInstalled: async (_root: string, pkg: { id: string }) => (state.installedFilter ? state.installedFilter(pkg.id) : true),
@@ -99,6 +100,11 @@ vi.mock("./native", async original => {
       state.files.set(dest, String(req.body.input)); return { path: dest };
     },
     engineJson: async (req: { body: Record<string, unknown> }) => {
+      // 识别歌词前的人声分离单独记，不和生成请求混在一起数
+      if (/roformer|demucs/.test(String(req.body.model)) && !state.emptyAudio) {
+        state.separations.push(req.body);
+        return { json: { named_audio_outputs: [{ id: "vocals", audio: state.silentWavBase64 }] } };
+      }
       state.requests.push(req.body);
       if (req.body.model === "sheetsage2_orig") {
         const abc = state.customSheetSageAbc ?? "X:1\nT:Cover\nM:4/4\nK:C\nCDEF|";
@@ -136,6 +142,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.files.clear();
   state.requests = [];
+  state.separations = [];
   state.failSegment = -1;
   state.fault = false;
   state.commitFail = false;
@@ -390,7 +397,9 @@ describe("job recovery and protocol contracts", () => {
 
     expect(result.status).toBe("completed");
     expect(result.warnings).toBeUndefined();
-    expect(unloadAll).toHaveBeenCalledTimes(1);
+    // 音乐模型、分离模型依次卸载，再加载识别模型
+    expect(unloadAll).toHaveBeenCalledTimes(2);
+    expect(state.separations).toHaveLength(1);
     expect(state.transcribeCalls).toHaveLength(1);
     expect(state.transcribeCalls[0].model).toMatch(/^moss_transcribe_diarize_/);
     expect(state.chatCalls).toBe(1);

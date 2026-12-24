@@ -1,8 +1,8 @@
 import { AppError, isCancelled, native } from "./native";
 import { audioTask } from "./modelOptions";
-import { ensureLoaded, enginePost, winToPosix, withEngineSession } from "./engineApi";
+import { engineAudioDir, engineRun, ensureLoaded, winToPosix, withEngineSession } from "./engineApi";
 import { requirePackage } from "./jobs";
-import { buildGenericRunBody, parseGenericRun } from "./runProtocol";
+import { buildGenericRunBody, parseGenericRun, trackFile } from "./runProtocol";
 import { ensureMonoWav, withSampleRateRetry } from "./audioPrep";
 import { createPending, persistOutputs, taskFromSave, type OutputFile } from "./results";
 import { downmix, loadMonoSamples, parseWav } from "./mediaAudio";
@@ -192,6 +192,15 @@ async function runResolveSubtitleJob(
   return taskFromSave(saved, { textResult: note });
 }
 
+/** 把一条分离音轨存成指定文件，并取回内容供分析。 */
+async function storeStem(track: { base64?: string; path?: string }, dest: string): Promise<ArrayBuffer> {
+  if (track.path) await native.copyPath(track.path, dest);
+  else if (track.base64) await native.writeBytes(dest, track.base64);
+  const data = track.base64 ?? (await native.readMediaBase64(dest));
+  if (!data) throwOp("protocol", "分离出的音轨无法读取", "runResolveMusicMap");
+  return base64ToArrayBuffer(data);
+}
+
 /** 从分离结果里挑出人声与伴奏：人声回填原轨，其余（伴奏/音乐）另起一轨 */
 export function pickStems<T extends { name: string }>(tracks: T[]): { vocals?: T; music?: T } {
   const isMusic = (name: string) => /instrumental|accompaniment|no_?vocal|karaoke|伴奏|纯音乐|other/i.test(name);
@@ -250,8 +259,10 @@ async function runResolveSeparateJob(
   await ensureLoaded(family, pkg, settings.paths.modelsRoot, taskName);
   if (signal.cancelled()) return { status: "cancelled" };
 
-  const json = await withSampleRateRetry(snap.file, pending, wav, (audio) =>
-    enginePost("/v1/tasks/run", buildGenericRunBody({ model: pkg.id, audio: winToPosix(audio) }), 900_000),
+  const workDir = engineAudioDir(pending);
+  await native.ensureDir(workDir);
+  const json = await withSampleRateRetry(snap.file, workDir, wav, (audio) =>
+    engineRun(buildGenericRunBody({ model: pkg.id, audio: winToPosix(audio) }), pending, 900_000),
   );
   const parsed = parseGenericRun(json, "人声.wav");
   if (!parsed.tracks.length) {
@@ -261,8 +272,8 @@ async function runResolveSeparateJob(
   const stems = nameStems(parsed.tracks);
   // 主线始终是人声，结果列表的默认播放也给它
   const primaryStem = stems.find((track) => track.name === "人声.wav") ?? stems[0];
-  const files: OutputFile[] = [{ name: "result.json", text: JSON.stringify(json, null, 2) }];
-  for (const track of stems) files.push({ name: track.name, base64: track.base64 });
+  const files: OutputFile[] = [{ name: "result.json", text: JSON.stringify(parsed.json, null, 2) }];
+  for (const track of stems) files.push(trackFile(track));
   const saved = await persistOutputs({
     resultsDir: settings.paths.resultsDir,
     taskId: task.id,
@@ -387,11 +398,7 @@ async function runResolveMusicMapJob(
   await ensureLoaded(sepFamily, sepPkg, settings.paths.modelsRoot, audioTask(sepFamily, "separate"));
   if (signal.cancelled()) return { status: "cancelled" };
   const sepJson = await withSampleRateRetry(clipWav, pending, clipWav, (audio) =>
-    enginePost(
-      "/v1/tasks/run",
-      buildGenericRunBody({ model: sepPkg.id, audio: winToPosix(audio) }),
-      900_000,
-    ),
+    engineRun(buildGenericRunBody({ model: sepPkg.id, audio: winToPosix(audio) }), pending, 900_000),
   );
   const parsed = parseGenericRun(sepJson, "人声.wav");
   if (!parsed.tracks.length) {
@@ -399,20 +406,18 @@ async function runResolveMusicMapJob(
   }
   const stems = nameStems(parsed.tracks);
   const { vocals, music } = pickStems(stems);
-  if (!vocals?.base64) {
+  if (!vocals) {
     throwOp("protocol", "分离结果里没有可用的人声轨", "runResolveMusicMap");
   }
   const vocalsPath = `${pending}\\人声.wav`;
-  await native.writeBytes(vocalsPath, vocals.base64);
-  const vocalsWav = parseWav(base64ToArrayBuffer(vocals.base64));
+  const vocalsWav = parseWav(await storeStem(vocals, vocalsPath));
   const vocalsMono = downmix(vocalsWav.channels);
   let instrumentalMono: Float32Array = new Float32Array(vocalsMono.length);
   let stemRate = vocalsWav.sampleRate;
-  if (music?.base64) {
-    const instrumentalWav = parseWav(base64ToArrayBuffer(music.base64));
+  if (music) {
+    const instrumentalWav = parseWav(await storeStem(music, `${pending}\\伴奏.wav`));
     instrumentalMono = downmix(instrumentalWav.channels);
     stemRate = instrumentalWav.sampleRate;
-    await native.writeBytes(`${pending}\\伴奏.wav`, music.base64);
   }
 
   // ── 本地模型 2：歌词转写 ──
