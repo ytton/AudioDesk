@@ -11,8 +11,6 @@
     "build:check": "tsc -b && vite build --mode check",
     "preview": "vite preview",
     "tauri": "tauri",
-    "catalog": "python scripts/build-catalog.py",
-    "catalog:sizes": "python scripts/update-model-sizes.py",
     "release": "node scripts/release.mjs",
     "test": "vitest run",
     "typecheck": "tsc -b --pretty false"

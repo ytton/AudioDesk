@@ -121,12 +121,12 @@ Tauri 2 + React 19。提供引擎安装与服务控制、模型管理、语音�
 
 ## 运行
 
+需要 Node.js、Rust/Cargo 和 Windows C++ 构建工具。Cargo 不在 PATH 时先加入 `%USERPROFILE%\.cargo\bin`。
+
 开发：
 
 ```
 npm install
-npm run catalog
-python scripts/gen-icons.py
 npm run tauri dev
 ```
 
@@ -137,8 +137,6 @@ npm run tauri dev
 ```
 npm run tauri build
 ```
-
-需要 Node.js、Rust/Cargo 和 Windows C++ 构建工具。Cargo 不在 PATH 时先加入 `%USERPROFILE%\.cargo\bin`。
 
 可执行文件：`src-tauri/target/release/audiodesk.exe`
 
@@ -160,7 +158,7 @@ npm run release -- --notes 发布说明.md --skip-build --publish
 
 验证命令：`npm test`、`npm run build`、在 `src-tauri` 执行 `cargo test --lib`。实际测试范围和待验证事项见 [本轮验收记录](docs/acceptance-20261018.md)。内置峰值归一化用于调整音量，模型降噪需要另外安装支持增强的模型。
 
-模型管理在每个量化包旁显示模型大小，包含该包声明的共享文件。内置大小数据可离线查看，服务可用时用其大小查询结果更新；无法取得大小时显示“大小未知”。维护目录后可运行 `npm run catalog:sizes` 从 Hugging Face 文件元数据刷新内置数据，不下载模型权重。
+模型管理在每个量化包旁显示模型大小，包含该包声明的共享文件。内置大小数据可离线查看，服务可用时用其大小查询结果更新；无法取得大小时显示“大小未知”。内置目录和大小数据保存在 `src/data`。
 
 语音、音频和音乐处理时，所选模型未安装会弹出“下载 / 取消”确认框。点击下载会进入模型管理，展开并定位到选中的量化包，直接开始下载；已有下载任务会复用。模型行显示下载进度并支持取消，离开页面后任务继续运行。
 
