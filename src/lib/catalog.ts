@@ -1,5 +1,6 @@
 import raw from "@/data/catalog.json";
 import rawSizes from "@/data/model-sizes.json";
+import { withBuiltinVoices } from "./builtinVoices";
 import type { ModelFamily, ModelPackage, SpeechMode, AudioTool } from "./types";
 
 interface CatalogFile {
@@ -10,7 +11,7 @@ interface CatalogFile {
 const catalog = raw as CatalogFile;
 const bundledSizes = rawSizes.packages as Record<string, { repo: string; revision: string; files: string[]; size_bytes: number }>;
 
-export const families: ModelFamily[] = catalog.families ?? [];
+export const families: ModelFamily[] = (catalog.families ?? []).map(withBuiltinVoices);
 
 const CATEGORY_LABELS: Record<string, string> = {
   asr: "语音识别",

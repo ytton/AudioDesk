@@ -429,6 +429,18 @@ describe("executeAiTool", () => {
     expect(r.error).toContain("不支持音色");
   });
 
+  it("submit_tts 能用 Qwen3 CustomVoice 的内置音色，list_models 会列出它们", async () => {
+    const pkg = modelsForOperation("tts").flatMap((f) => f.packages).find((p) => p.id === "qwen3_tts_1_7b_customvoice_q8_0")!;
+    state.installed.add(pkg.id);
+    const listed = await executeAiTool("list_models", { operation: "tts" });
+    const qwen = (listed.value as { family: string; defaultVoice?: string; builtinVoices?: { id: string; label: string }[] }[]).find((f) => f.family === "qwen3_tts")!;
+    expect(qwen.defaultVoice).toBe("vivian");
+    expect(qwen.builtinVoices).toHaveLength(9);
+    expect((await executeAiTool("submit_tts", { text: "你好", model: pkg.id })).ok).toBe(true);
+    expect((await executeAiTool("submit_tts", { text: "你好", model: pkg.id, voice: "Uncle_Fu" })).ok).toBe(true);
+    expect(state.enqueued.map((t) => t.snapshot.voice)).toEqual(["vivian", "uncle_fu"]);
+  });
+
   it("submit_tts 传 voiceId 时用音色库里的声音克隆", async () => {
     state.installed.add(clonePkg.id);
     state.voices = [{ id: "narrator", displayName: "旁白", wavPath: "C:\\voices\\narrator.wav", promptText: "你好", tags: [], durationSec: 5, updatedAt: "", owned: true }];

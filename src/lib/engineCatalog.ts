@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { withBuiltinVoices } from "./builtinVoices";
 import { families } from "./catalog";
 import { applyLocalModelPackages, listLocalModels } from "./localModels";
 import { native } from "./native";
@@ -59,7 +60,7 @@ export function familyFromSpec(spec: EngineSpec): ModelFamily | null {
   const packages = specPackages(spec);
   if (!spec.family || !Array.isArray(spec.tasks) || !packages.length) return null;
   const extraInput = needsExtraInput(spec);
-  return {
+  return withBuiltinVoices({
     family: spec.family,
     display_name: spec.display_name || spec.family,
     description: `${spec.description ?? ""}${extraInput ? "（需要额外的参考素材，音乐 / 音效创作页暂不支持）" : ""}`,
@@ -75,7 +76,7 @@ export function familyFromSpec(spec: EngineSpec): ModelFamily | null {
     default_voice: spec.ui?.default_voice ?? "",
     recommended_package: spec.ui?.recommended_package ?? "",
     needs_extra_input: extraInput,
-  };
+  });
 }
 
 /** YuE2 要配合 sidecar 和 VAE 按固定文件名加载，生成流程只认快照里的那几个版本。 */

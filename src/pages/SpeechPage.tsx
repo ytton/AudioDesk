@@ -31,6 +31,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { AppSelect } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { claimAudio, releaseAudio } from "@/lib/audioPlayback";
+import { builtinVoiceLabel, builtinVoiceName, resolveBuiltinVoice } from "@/lib/builtinVoices";
 import { packageById, visibleRequestParams } from "@/lib/catalog";
 import { usePersistedDraft } from "@/lib/drafts";
 import { executeAudio, executeSpeech } from "@/lib/jobs";
@@ -176,9 +177,10 @@ export function SpeechPage(props: {
     props.settings.modelDefaults?.[props.mode] || "",
     draft.ready && installedReady,
     (selection, nextFamily) =>
-      draft.patch({ ...selection, voice: nextFamily?.default_voice || nextFamily?.builtin_voices[0] || "" }),
+      draft.patch({ ...selection, voice: resolveBuiltinVoice(nextFamily, "") }),
   );
   const draftReady = draft.ready;
+  const builtinVoice = resolveBuiltinVoice(family, voice);
   const params = family ? visibleRequestParams(family) : [];
   const speedSpec = params.find((p) => p.name === "speed" || p.name === "speaking_rate");
   const hasInstruct = params.some((p) => /instruct|instruction|voice_desc/.test(p.name));
@@ -402,6 +404,10 @@ export function SpeechPage(props: {
       props.onNotice("请先选择一个角色音色。");
       return;
     }
+    if (props.mode !== "design" && referenceSource === "library" && !acceptsReference) {
+      props.onNotice("当前模型不能克隆声音，请改用内置音色，或换一个支持克隆的模型。");
+      return;
+    }
     if (props.mode !== "design" && referenceSource === "temporary" && !referencePath) {
       props.onNotice("请先选择或录制参考音频。");
       return;
@@ -423,7 +429,7 @@ export function SpeechPage(props: {
       family: family.family,
       packageId: pkg.id,
       precision: pkg.precision,
-      voice,
+      voice: props.mode === "design" ? "" : builtinVoice,
       sharedVoice,
       sharedLanguage: effectiveSharedLang,
       sharedTake,
@@ -618,7 +624,7 @@ export function SpeechPage(props: {
         ? `${selectedVoiceEntry.displayName}${activeLibraryTake ? ` · ${formatTakeLabel(activeLibraryTake)}` : ""}`
         : referenceSource === "temporary"
           ? draft.data.referenceName || "临时参考音频"
-          : voice || "模型默认音色";
+          : (family && builtinVoice && builtinVoiceName(family.family, builtinVoice)) || "模型默认音色";
 
   return (
     <div className="ad-work ad-speech-work">
@@ -634,8 +640,7 @@ export function SpeechPage(props: {
             setFamilyId(id);
             const next = available.find((f) => f.family === id);
             setPackageId(next ? preferredInstalledPackage(next, installed)?.id ?? "" : "");
-            if (next?.default_voice) setVoice(next.default_voice);
-            else if (next?.builtin_voices[0]) setVoice(next.builtin_voices[0]);
+            setVoice(resolveBuiltinVoice(next, ""));
           }}
           onPackage={setPackageId}
         >
@@ -856,11 +861,11 @@ export function SpeechPage(props: {
             >
               {referenceSource === "builtin" && (
                 <AppSelect
-                  value={voice}
+                  value={builtinVoice}
                   onValueChange={setVoice}
                   allowEmpty={!family?.builtin_voices.length}
                   emptyLabel="模型默认音色"
-                  items={(family?.builtin_voices ?? []).slice(0, 80).map((value) => ({ value, label: value }))}
+                  items={(family?.builtin_voices ?? []).slice(0, 80).map((value) => ({ value, label: builtinVoiceLabel(family!.family, value) }))}
                 />
               )}
 
@@ -1102,7 +1107,7 @@ function SpeechResult({
   const voiceId = String(task.snapshot.sharedVoice || "");
   const voiceName = voiceId
     ? voices.find((v) => v.id === voiceId)?.displayName || voiceId
-    : String(task.snapshot.voice || "");
+    : builtinVoiceName(String(task.snapshot.family || ""), String(task.snapshot.voice || ""));
   const lang = normalizeVoiceLanguage(String(task.snapshot.sharedLanguage || task.snapshot.language || ""));
   const tone = String(task.snapshot.sharedTake || "");
   const modelName = packageById(String(task.snapshot.packageId || ""))?.pkg.display_name || "";

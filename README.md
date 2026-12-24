@@ -148,7 +148,7 @@ npm run tauri build
 
 可执行文件：`src-tauri/target/release/audiodesk.exe`
 
-安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.6_x64-setup.exe`
+安装包：`src-tauri/target/release/bundle/nsis/AudioDesk_0.2.7_x64-setup.exe`
 
 发布新版本：改好各处版本号、提交并推送 `vX.Y.Z` 标签后运行
 

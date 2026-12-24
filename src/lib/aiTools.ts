@@ -4,6 +4,7 @@
  * 保证外部 agent 提交的任务与界面手动提交的任务进同一个队列、同一份历史。
  */
 import { ensureMonoWav } from "./audioPrep";
+import { builtinVoiceLabel, findBuiltinVoice } from "./builtinVoices";
 import { bundledPackageSize, families, packageById, packageLocalDir, recommendedPackage } from "./catalog";
 import { collectInstalledIds, unloadAll } from "./engineApi";
 import { enqueueEngineInstall, hasActiveQueueTasks, notifySettingsChanged } from "./engineInstall";
@@ -460,7 +461,7 @@ export function aiToolDescriptors(): AiToolDef[] {
         type: "object",
         properties: {
           text: { type: "string", description: "要合成的文本；可用 {{语气}} / {{默认}} / {{停顿 0.4s}} 在单条台词内切换情绪与停顿" },
-          voice: { type: "string", description: "可选，内置音色名；缺省用模型默认音色" },
+          voice: { type: "string", description: "可选，内置音色名（见 list_models 返回的 builtinVoices）；缺省用模型默认音色" },
           voiceId: { type: "string", description: "可选，克隆音色库里的声音（id 来自 list_voices），与 referenceAudio 二选一" },
           voiceLanguage: { type: "string", description: "可选，配合 voiceId 指定参考录音的语种；缺省按合成语言自动匹配" },
           voiceTone: { type: "string", description: "可选，配合 voiceId 指定参考录音的语气名，如 平静、温柔" },
@@ -935,6 +936,10 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
             name: family.display_name,
             anyInstalled: packages.some(pkg => pkg.installed),
             recommendedPackage: family.recommended_package || null,
+            ...(op === "tts" && family.builtin_voices.length ? {
+              defaultVoice: family.default_voice,
+              builtinVoices: family.builtin_voices.map((id) => ({ id, label: builtinVoiceLabel(family.family, id) })),
+            } : {}),
             packages,
           };
         }));
@@ -1631,7 +1636,8 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         if (cloning && !acceptsSpeechReference(hit.family, hit.pkg)) {
           return { ok: false, error: `模型 ${hit.family.display_name} 不支持参考录音，请用 list_models(operation="clone") 换一个能克隆的模型。` };
         }
-        if (voice && !hit.family.builtin_voices.includes(voice)) {
+        const builtinVoice = voice ? findBuiltinVoice(hit.family, voice) : hit.family.default_voice;
+        if (voice && !builtinVoice) {
           return {
             ok: false,
             error: `模型 ${hit.family.display_name} 不支持音色「${voice}」。可用内置音色：${hit.family.builtin_voices.join("、") || "（仅默认）"}。`,
@@ -1639,7 +1645,7 @@ export async function executeAiTool(name: string, args: Record<string, unknown>)
         }
         const voices = await listVoices();
         const extras = commonSpeechExtras(args);
-        let reference: Record<string, unknown> = { voice: voice || hit.family.default_voice, sharedVoice: "", referenceSource: "builtin" };
+        let reference: Record<string, unknown> = { voice: builtinVoice, sharedVoice: "", referenceSource: "builtin" };
         if (voiceId) {
           const entry = voices.find((v) => v.id === voiceId);
           if (!entry) return { ok: false, error: `音色 ${voiceId} 不存在，请先用 list_voices 查询。` };

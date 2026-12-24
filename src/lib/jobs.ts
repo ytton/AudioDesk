@@ -1,4 +1,5 @@
 import { ensureMonoWav, withSampleRateRetry } from "./audioPrep";
+import { resolveBuiltinVoice } from "./builtinVoices";
 import { families, familyById, packageById } from "./catalog";
 import { ensureEngineReady, ensureLoaded, engineAudioDir, enginePost, engineRun, packageIsInstalled, winToPosix, withEngineSession } from "./engineApi";
 import { AppError, isCancelled, native } from "./native";
@@ -578,8 +579,9 @@ async function executeSpeechJob(
   const mode = String(task.snapshot.mode || task.kind);
   const genericDesign = mode === "design" && family.family === "moss_voicegen";
   const sharedVoice = String(task.snapshot.sharedVoice || "");
-  const voice = String(task.snapshot.voice || "");
   const referenceSource = String(task.snapshot.referenceSource || (sharedVoice || mode === "clone" ? "library" : "builtin"));
+  // 内置音色只用于配音：设计声音靠描述，音色库和临时音频靠参考录音，带上反而会盖过它们
+  const voice = mode !== "design" && referenceSource === "builtin" ? resolveBuiltinVoice(family, String(task.snapshot.voice || "")) : "";
   let referenceAudio = "";
   let referenceText = "";
   let libraryVoiceEntry: VoiceEntry | null = null;

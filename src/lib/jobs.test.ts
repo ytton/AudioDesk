@@ -197,6 +197,16 @@ describe("job recovery and protocol contracts", () => {
     expect(state.requests[0].voice).toBe("af_heart");
     expect(state.requests[0].voice_ref).toBeUndefined();
   });
+  it("always gives Qwen CustomVoice a speaker and keeps it out of voice design", async () => {
+    const qwen = families.find(f => f.family === "qwen3_tts")!;
+    const custom = qwen.packages.find(p => p.id.includes("_customvoice_"))!;
+    const design = qwen.packages.find(p => p.id.includes("_voicedesign_"))!;
+    // 0.2.6 及更早版本留下的草稿和历史记录里音色是空的
+    await executeSpeech(task("cv-empty", { packageId: custom.id, mode: "tts", text: "hello", referenceSource: "builtin", voice: "" }), signal, settings, []);
+    await executeSpeech(task("cv-pick", { packageId: custom.id, mode: "tts", text: "hello", referenceSource: "builtin", voice: "dylan" }), signal, settings, []);
+    await executeSpeech(task("cv-design", { packageId: design.id, mode: "design", text: "hello", instruct: "warm", voice: "vivian" }), signal, settings, []);
+    expect(state.requests.map(r => [r.voice, (r.options as Record<string, unknown>).voice_id])).toEqual([["vivian", "vivian"], ["dylan", "dylan"], [undefined, undefined]]);
+  });
   it("does not mark separation successful when the engine returns no audio", async () => {
     state.emptyAudio = true;
     const pkg = families.find(f => supportsAudioTool(f, "separate") && f.packages.length)!.packages[0];
