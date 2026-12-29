@@ -5,6 +5,20 @@ export const YUE2_VAE_PACKAGE_ID = "yue2_vae_f16";
 /** audio.cpp 没有收到 yue2.model_gguf 时加载的文件 */
 export const YUE2_DEFAULT_GGUF = "yue2-3b-q8_0.gguf";
 
+/** 多文件 YuE2（带 sidecars/）按目录加载，需要外置 VAE 和 yue2.model_gguf；单文件 GGUF（如 RS-FTW 4.6B）已内置 VAE 与配置。 */
+export function yue2UsesSidecars(pkg: { files: string[] }): boolean {
+  return pkg.files.some((file) => file.replace(/\\/g, "/").startsWith("sidecars/"));
+}
+
+/** 是否为单文件自包含的 YuE2 主模型 GGUF（如 rs-ftw-4.6b / rs-ftw-4.6b-v2），不含 sidecars 且非 VAE 组件。 */
+export function isStandaloneYue2Gguf(pkg: { id: string; format?: string; files: string[] }): boolean {
+  return pkg.format === "gguf"
+    && !/_vae_[a-z0-9_]+$/.test(pkg.id)
+    && pkg.files.length === 1
+    && !yue2UsesSidecars(pkg)
+    && /\.gguf$/i.test(pkg.files[0]);
+}
+
 function lyricLanguage(lyrics: string): string {
   if (/[\u3040-\u30ff]/.test(lyrics)) return "Japanese";
   if (/[\uac00-\ud7af]/.test(lyrics)) return "Korean";

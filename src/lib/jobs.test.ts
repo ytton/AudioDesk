@@ -355,6 +355,38 @@ describe("job recovery and protocol contracts", () => {
     expect(await run("yue2_main_q8_0")).toBeUndefined();
   });
 
+  it("does not pass yue2.model_gguf for standalone single-file YuE2 GGUF packages", async () => {
+    const family = families.find(f => f.family === "yue2")!;
+    const standalone = {
+      id: "yue2_rs_ftw_4_6b_v2_q8_0",
+      display_name: "YuE2 RS-FTW 4.6B v2 Q8_0",
+      default: false,
+      format: "gguf",
+      precision: "q8_0",
+      target_directory: "Yue2-3B-GGUF/rs-ftw-4.6b-v2",
+      files: ["rs-ftw-4.6b-v2/yue2-rs-ftw-4.6b-v2-q8_0.gguf"],
+      strip_prefix: "rs-ftw-4.6b-v2",
+    };
+    family.packages.push(standalone);
+    try {
+      vi.mocked(ensureLoaded).mockClear();
+      await executeMusic(task("yue-4.6b-v2", {
+        packageId: standalone.id,
+        mode: "simple",
+        prompt: "folk",
+        lyrics: "[Verse]\nla",
+        options: { guidance_scale: 2.4, lyrics_guidance_scale: 1.6 },
+      }), signal, settings);
+      const loadCall = vi.mocked(ensureLoaded).mock.calls.find(call => call[1] === standalone);
+      expect(loadCall?.[4]).toBeUndefined();
+      const opts = state.requests.at(-1)?.options as Record<string, unknown>;
+      expect(opts.guidance_scale).toBe(2.4);
+      expect(opts.lyrics_guidance_scale).toBe(1.6);
+    } finally {
+      family.packages.pop();
+    }
+  });
+
   it("passes YuE2 AR/NAR LoRA session_options to ensureLoaded", async () => {
     const pkg = families.find(f => f.family === "yue2")!.packages.find(p => p.id === "yue2_main_q8_0")!;
     await executeMusic(task("yue-lora", {

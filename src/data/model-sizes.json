@@ -2894,6 +2894,38 @@
       ],
       "size_bytes": 2668205525
     },
+    "yue2_rs_ftw_4_6b_q8_0": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "rs-ftw-4.6b/yue2-rs-ftw-4.6b-q8_0.gguf"
+      ],
+      "size_bytes": 5601740512
+    },
+    "yue2_rs_ftw_4_6b_bf16": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "rs-ftw-4.6b/yue2-rs-ftw-4.6b-bf16.gguf"
+      ],
+      "size_bytes": 9542747872
+    },
+    "yue2_rs_ftw_4_6b_v2_q8_0": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "rs-ftw-4.6b-v2/yue2-rs-ftw-4.6b-v2-q8_0.gguf"
+      ],
+      "size_bytes": 5601741024
+    },
+    "yue2_rs_ftw_4_6b_v2_bf16": {
+      "repo": "audio-cpp/Yue2-3B-GGUF",
+      "revision": "main",
+      "files": [
+        "rs-ftw-4.6b-v2/yue2-rs-ftw-4.6b-v2-bf16.gguf"
+      ],
+      "size_bytes": 9542748384
+    },
     "yue2_vae_f16": {
       "repo": "audio-cpp/Yue2-3B-GGUF",
       "revision": "main",

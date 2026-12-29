@@ -25028,6 +25028,14 @@
             "max": 20
           },
           {
+            "name": "lyrics_guidance_scale",
+            "type": "float",
+            "description": "Separate lyrics guidance for semantic generation. Omitted or equal to guidance_scale uses the existing single-guidance path. A different value adds a style-only decoder stream.",
+            "required": false,
+            "min": 0,
+            "max": 20
+          },
+          {
             "name": "seed",
             "type": "int",
             "description": "Generation seed. Must be nonnegative and less than 2^63.",

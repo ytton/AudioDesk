@@ -299,7 +299,7 @@ export function ModelsPage(props: {
                   <div className="col-span-full border-t border-border bg-muted/25 px-3.5">
                     {f.packages.map((pkg, index) => {
                       const ready = installed.has(pkg.id);
-                      const pkgSize = sizeBytes[pkg.id] ?? localModelSizeFor(pkg.id);
+                      const pkgSize = sizeBytes[pkg.id] ?? bundledPackageSize(pkg) ?? localModelSizeFor(pkg.id);
                       const task = tasks.find(task => task.kind === "download" && task.snapshot.packageId === pkg.id &&
                         task.snapshot.downloadKey === modelDownloadKey(props.settings.paths.modelsRoot, pkg));
                       const active = task && isActiveModelDownload(task);

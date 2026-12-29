@@ -3,6 +3,7 @@ import type { ModelFamily, ModelPackage, ServiceStatus } from "./types";
 import { modelFileUrl, packageById, packageLocalDir } from "./catalog";
 import { requiredLocalFiles, localFileName } from "./packages";
 import { packageDependencyIds } from "./modelDependencies";
+import { yue2UsesSidecars } from "./musicCover";
 
 export async function engineGet<T = unknown>(path: string): Promise<T> {
   const res = await native.engineJson({ method: "GET", path });
@@ -100,7 +101,7 @@ export function modelPathFor(modelsRoot: string, pkg: ModelPackage) {
   // Multi-component families such as YuE2 resolve sidecars and component GGUFs
   // relative to the package root. Passing the first sidecar would make the
   // runtime append "sidecars" twice.
-  if (pkg.files.some((file) => file.replace(/\\/g, "/").startsWith("sidecars/"))) {
+  if (yue2UsesSidecars(pkg)) {
     return packageLocalDir(modelsRoot, pkg);
   }
   return requiredLocalFiles(modelsRoot, pkg)[0] || packageLocalDir(modelsRoot, pkg);

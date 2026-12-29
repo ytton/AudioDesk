@@ -47,6 +47,32 @@ describe("applyEngineSpecs", () => {
     expect(familyFromSpec(spec("fresh", { packages: bad }))).toBeNull();
     expect(familyFromSpec({})).toBeNull();
   });
+
+  it("YuE2 仅同步单文件自包含 GGUF（如 RS-FTW 4.6B v2），跳过未审核的多文件 sidecar 或 VAE 包", () => {
+    const yue2Target: ModelFamily[] = [{
+      ...familyFromSpec(spec("yue2", {
+        packages: [pack("yue2_main_q8_0", { target_directory: "Yue2-3B-GGUF", files: ["sidecars/yue2-model-config.json", "yue2-3b-q8_0.gguf"] })],
+      }))!,
+      recommended_package: "yue2_main_q8_0",
+    }];
+    const added = applyEngineSpecs([
+      spec("yue2", {
+        packages: [
+          pack("yue2_main_q8_0", { target_directory: "Yue2-3B-GGUF", files: ["sidecars/yue2-model-config.json", "yue2-3b-q8_0.gguf"] }),
+          pack("yue2_rs_ftw_4_6b_v2_q8_0", { target_directory: "Yue2-3B-GGUF/rs-ftw-4.6b-v2", files: ["rs-ftw-4.6b-v2/yue2-rs-ftw-4.6b-v2-q8_0.gguf"], strip_prefix: "rs-ftw-4.6b-v2" }),
+          pack("yue2_rs_ftw_4_6b_v2_bf16", { precision: "bf16", target_directory: "Yue2-3B-GGUF/rs-ftw-4.6b-v2", files: ["rs-ftw-4.6b-v2/yue2-rs-ftw-4.6b-v2-bf16.gguf"], strip_prefix: "rs-ftw-4.6b-v2" }),
+          pack("yue2_new_multifile", { target_directory: "Yue2-3B-GGUF", files: ["sidecars/yue2-model-config.json", "yue2-new.gguf"] }),
+          pack("yue2_vae_rs_x3", { target_directory: "Yue2-3B-GGUF/vae-rs-x3", files: ["vae-rs-x3/yue2-vae-rs-x3-f32.gguf"], strip_prefix: "vae-rs-x3" }),
+        ],
+      }),
+    ], yue2Target);
+    expect(added).toEqual({ families: 0, packages: 2 });
+    expect(yue2Target[0].packages.map((pkg) => pkg.id)).toEqual([
+      "yue2_main_q8_0",
+      "yue2_rs_ftw_4_6b_v2_q8_0",
+      "yue2_rs_ftw_4_6b_v2_bf16",
+    ]);
+  });
 });
 
 describe("创作页只列文字就能生成的模型", () => {

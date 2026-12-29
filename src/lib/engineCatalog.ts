@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { withBuiltinVoices } from "./builtinVoices";
 import { families } from "./catalog";
 import { applyLocalModelPackages, listLocalModels } from "./localModels";
+import { isStandaloneYue2Gguf } from "./musicCover";
 import { native } from "./native";
 import type { ModelFamily, ModelPackage, ParamSpec } from "./types";
 
@@ -79,7 +80,7 @@ export function familyFromSpec(spec: EngineSpec): ModelFamily | null {
   });
 }
 
-/** YuE2 要配合 sidecar 和 VAE 按固定文件名加载，生成流程只认快照里的那几个版本。 */
+/** 多文件 YuE2（带 sidecars/）要按固定文件名加载；单文件自包含 GGUF（如 RS-FTW 4.6B / v2）直接按路径加载，可随引擎同步。 */
 const FIXED_PACKAGES = new Set(["yue2"]);
 
 const addedFamilies = new Set<string>();
@@ -97,9 +98,10 @@ export function applyEngineSpecs(specs: readonly EngineSpec[], target: ModelFami
   for (const spec of specs) {
     const family = familyFromSpec(spec);
     if (!family) continue;
-    const packages = family.packages.filter((pkg) => !known.has(pkg.id));
     const existing = target.find((item) => item.family === family.family);
-    if (!packages.length || (existing && FIXED_PACKAGES.has(existing.family))) continue;
+    const packages = family.packages.filter((pkg) =>
+      !known.has(pkg.id) && !(existing && FIXED_PACKAGES.has(existing.family) && !(existing.family === "yue2" && isStandaloneYue2Gguf(pkg))));
+    if (!packages.length) continue;
     for (const pkg of packages) {
       known.add(pkg.id);
       addedPackages.add(pkg.id);

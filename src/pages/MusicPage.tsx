@@ -20,7 +20,7 @@ import { AppSelect, type SelectOption } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { usePersistedDraft } from "@/lib/drafts";
 import { executeMusic, extractMusicCoverScore } from "@/lib/jobs";
-import { musicCoverRoute, SHEETSAGE2_PACKAGE_ID, supportsMusicCover, YUE2_VAE_PACKAGE_ID } from "@/lib/musicCover";
+import { musicCoverRoute, SHEETSAGE2_PACKAGE_ID, supportsMusicCover, YUE2_VAE_PACKAGE_ID, yue2UsesSidecars } from "@/lib/musicCover";
 import { recognizeMusicLyricsDetailed, recognizeMusicStyle } from "@/lib/musicAnalysis";
 import { matchLyricsToScore, type LyricLineTiming, type LyricsMatchProposal } from "@/lib/musicLyricsMatch";
 import { musicTaskTitle } from "@/lib/musicLyricsSync";
@@ -593,11 +593,13 @@ export function MusicPage(props: {
         props.onNeedModel(SHEETSAGE2_PACKAGE_ID);
         return;
       }
-      const vae = packageById(YUE2_VAE_PACKAGE_ID);
-      if (!vae || !(await packageIsInstalled(props.settings.paths.modelsRoot, vae.pkg))) {
-        props.onNotice("YuE2 还需要 VAE F16 才能把生成结果解码为音频，请先安装该组件。");
-        props.onNeedModel(YUE2_VAE_PACKAGE_ID);
-        return;
+      if (yue2UsesSidecars(pkg)) {
+        const vae = packageById(YUE2_VAE_PACKAGE_ID);
+        if (!vae || !(await packageIsInstalled(props.settings.paths.modelsRoot, vae.pkg))) {
+          props.onNotice("YuE2 还需要 VAE F16 才能把生成结果解码为音频，请先安装该组件。");
+          props.onNeedModel(YUE2_VAE_PACKAGE_ID);
+          return;
+        }
       }
     }
     const basePrompt = draft.data.prompt.trim();
@@ -672,7 +674,7 @@ export function MusicPage(props: {
     language: "演唱语言", bpm: "BPM", keyscale: "调性", timesignature: "拍号", num_inference_steps: "推理步数",
     guidance_scale: "引导强度", negative_prompt: "排除内容", sampler_mode: "采样器", temperature: "温度", top_k: "候选数量",
     track_name: "目标音轨", audio_cover_strength: "翻唱强度", cover_noise_strength: "旋律变化", enable_thinking: "启用规划",
-    infinite_mode: "连续生成", ensemble_takes: "候选版本数", ar_guidance_scale: "歌词引导强度",
+    infinite_mode: "连续生成", ensemble_takes: "候选版本数", ar_guidance_scale: "歌词引导强度", lyrics_guidance_scale: "歌词引导强度",
     generate_score: "先规划乐谱", loop_depth: "循环深度",
     cot: "乐谱规划模式", stop_after: "截断阶段",
   };
